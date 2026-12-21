@@ -14,6 +14,7 @@
 		"translate": "inlang machine translate --project project.inlang",
 		"build:translate": "tsx helpers/languageGenerate.ts",
 		"verify:no-react": "tsx helpers/verifyNoReactInDist.ts",
+		"test": "tsx --test src/**/*.test.ts",
 		"fmt": "prettier --check .",
 		"fmt:fix": "prettier --write .",
 		"lint": "eslint **/*.*ts*",
