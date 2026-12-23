@@ -1,31 +1,19 @@
 import { $, component$, useSignal } from '@builder.io/qwik';
-import { server$ } from '@builder.io/qwik-city';
 import { LuMonitor, LuMoon, LuSun } from '@qwikest/icons/lucide';
 import type * as zm from 'zod/mini';
 import { useThemePreference } from '~/routes/layout';
-import { THEME_COOKIE_NAME, themePreferenceSchema } from './theme-shared';
+import { THEME_COOKIE_NAME, type themePreferenceSchema } from './theme-shared';
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore this gets generated automatically later in the build process
 import * as m from '~/paraglide/messages';
 
-/** "system" is the default with no cookie at all, so there's nothing worth persisting for it - delete the cookie instead of writing "system" into it. */
-const saveThemePreference = server$(function (value: zm.infer<typeof themePreferenceSchema>) {
-	// The argument comes from the browser
-	const preference = themePreferenceSchema.parse(value);
-
-	if (preference === 'system') {
-		this.cookie.delete(THEME_COOKIE_NAME, { path: '/' });
-	} else {
-		this.cookie.set(THEME_COOKIE_NAME, preference, { path: '/', maxAge: 31536000, sameSite: 'lax' });
-	}
-});
-
-/** Resolves `data-mode` from a preference, computing OS preference for "system" */
+/** Resolves `data-mode` from a preference, computing OS preference for "system". "system" is the default with no cookie at all, so there's nothing worth persisting for it - delete the cookie instead of writing "system" into it. */
 const applyThemePreference = $((preference: zm.infer<typeof themePreferenceSchema>) => {
 	const root = document.documentElement;
 	root.dataset['themePreference'] = preference;
 	root.dataset['mode'] = preference === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : preference;
+	document.cookie = preference === 'system' ? `${THEME_COOKIE_NAME}=; path=/; max-age=0` : `${THEME_COOKIE_NAME}=${preference}; path=/; max-age=31536000; SameSite=Lax`;
 });
 
 const options = [
@@ -55,7 +43,6 @@ export const ThemeToggle = component$(() => {
 				const next = options[(currentIndex + 1) % options.length] ?? options[0];
 				preference.value = next.value;
 				void applyThemePreference(next.value);
-				void saveThemePreference(next.value);
 			}}>
 			<current.icon class="size-3.5" />
 		</button>
