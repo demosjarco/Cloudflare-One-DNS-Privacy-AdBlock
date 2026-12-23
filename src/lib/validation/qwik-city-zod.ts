@@ -1,7 +1,7 @@
 import * as zm from 'zod/mini';
 
 /**
- * Takes the place of the Zod 3 that qwik-city bundles (see `currentZod` in `vite.config.ts`).
+ * Takes the place of the Zod 3 that qwik-city bundles (see `standIns` in `vite.config.ts`).
  * This app's own forms use `zodMini$` (`./zod-mini.ts`), so all that still needs it is `@auth/qwik`, for its sign-in and sign-out forms. This is that much of Zod 3's chained API, validating with `zod/mini`: anything more passed to qwik-city's `zod$` fails
  */
 export class Schema<Inner extends zm.ZodMiniType = zm.ZodMiniType> {

@@ -51,16 +51,37 @@ function keepSidesApart(): Plugin {
 }
 
 /**
- * qwik-city bundles its own Zod 3 and can't be built without it, as `@auth/qwik` validates with qwik-city's `zod$`.
- * Hands it a small stand-in on this app's `zod/mini` instead, so there's one Zod in the Worker
+ * Parts of packages that this app can't do without but tree-shaking can't drop, each with the small file that takes its place in the build. `file` starts from `src/lib`
  */
-function currentZod(): Plugin {
+const standIns = [
+	// `@auth/qwik` validates with qwik-city's `zod$`, which runs on the Zod 3 that qwik-city bundles. This one runs on the app's `zod/mini`
+	{ importer: /\/@builder\.io\/qwik-city\//i, id: /^zod$/i, file: 'validation/qwik-city-zod.ts' },
+	// Auth.js picks what to do from the config at run time, so it brings along every way to sign in and a page for each
+	{ importer: /\/@auth\/core\/lib\/pages\/index\.js$/i, id: /^(preact-render-to-string|\.\/(error|signin|signout|verify-request)\.js)$/i, file: 'auth/unused/pages.ts' },
+	{ importer: /\/@auth\/core\/lib\/pages\/index\.js$/i, id: /^\.\/styles\.js$/i, file: 'auth/unused/styles.ts' },
+	{ importer: /\/@auth\/core\/lib\/actions\//i, id: /\/(handle-login|send-token)\.js$/i, file: 'auth/unused/database.ts' },
+	{ importer: /\/@auth\/core\/lib\/actions\//i, id: /\/webauthn-utils\.js$/i, file: 'auth/unused/webauthn.ts' },
+];
+
+/** Puts `standIns` in place, and fails the Worker's build if one no longer matches anything, as after an update that moved what it replaces */
+function replaceWithStandIns(): Plugin {
+	const unused = new Set(standIns);
+	let worker = false;
 	return {
-		name: 'current-zod',
+		name: 'stand-ins',
 		enforce: 'pre',
+		configResolved({ build, command, ssr }) {
+			worker = command === 'build' && !!build.ssr && ssr.noExternal === true;
+		},
 		resolveId(id, importer) {
-			if (id.toLowerCase() !== 'zod' || !importer || !/node_modules\/@builder\.io\/qwik-city\//i.test(importer.replaceAll('\\', '/'))) return;
-			return fileURLToPath(new URL('./src/lib/validation/qwik-city-zod.ts', import.meta.url));
+			const from = importer?.replaceAll('\\', '/');
+			const standIn = from && standIns.find((candidate) => candidate.id.test(id) && candidate.importer.test(from));
+			if (!standIn) return;
+			unused.delete(standIn);
+			return fileURLToPath(new URL(`./src/lib/${standIn.file}`, import.meta.url));
+		},
+		buildEnd(error) {
+			if (!error && worker && unused.size) this.error(`Nothing left to replace with:\n${[...unused].map(({ file }) => `src/lib/${file}`).join('\n')}`);
 		},
 	};
 }
@@ -92,7 +113,7 @@ function bundleStats(): Plugin {
 export default defineConfig(async ({ command }) => {
 	return {
 		plugins: [
-			currentZod(),
+			replaceWithStandIns(),
 			tailwindcss(),
 			qwikCity({ platform: command === 'serve' ? await import('wrangler').then(({ getPlatformProxy }) => getPlatformProxy()) : {} }),
 			qwikVite(),
