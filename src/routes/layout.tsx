@@ -48,6 +48,9 @@ export const useAuthToken = routeLoader$(async ({ request, platform, url, shared
 	return noSerialize(token ?? undefined);
 });
 
+/** The most Cloudflare allows */
+const MEMBERSHIPS_PER_PAGE = 50;
+
 /**
  * `GET /memberships` lists every account the signed-in human belongs to platform-wide - not just the one account the OAuth consent screen scoped this token's Zero Trust grant to (see `cloudflare-provider.ts`), and there's no claim on the token that says which one that was.
  * The only way to find out is to probe: `*.write` scopes also authorize the matching reads, so for each candidate account we make the cheapest possible authenticated call in that scope - a single-object account config read, not a list - and keep only the accounts where it succeeds.
@@ -72,17 +75,20 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 	let candidates: Membership[];
 	try {
 		const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseMemberships] });
-		candidates = await Array.fromAsync(
-			client.memberships.list(
-				{
-					// Max allowed
-					per_page: 50,
-					// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
-					status: 'accepted',
-				},
-				{ signal: (platform.request ?? request).signal },
-			),
+		let page = await client.memberships.list(
+			{
+				per_page: MEMBERSHIPS_PER_PAGE,
+				// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
+				status: 'accepted',
+			},
+			{ signal: (platform.request ?? request).signal },
 		);
+		candidates = [...page.result];
+		// Not the SDK's own iteration: that only stops at an empty page, so it asks for another one even after a page that isn't full
+		while (page.result.length === MEMBERSHIPS_PER_PAGE) {
+			page = await page.getNextPage();
+			candidates.push(...page.result);
+		}
 	} catch (err) {
 		if (err instanceof APIError) return fail(typeof err.status === 'number' ? err.status : 502, { error: err.message });
 		throw err;
