@@ -11,7 +11,7 @@ const TAG_PREFIX = 'cfodpa-refresh:';
 export const PERIODIC_REFRESH_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** `listRefreshPath` in reverse, one tuple slot per `/`-separated segment, with the id shapes the route layouts enforce (`[accountId]/layout.tsx`, `[listId]/layout.tsx`). */
-const refreshPathSegmentsSchema = zm.tuple([zm.literal(''), zm.hex().check(zm.length(32)), zm.literal('lists'), zm.uuidv4(), zm.literal('refresh'), zm.literal('')]);
+const refreshPathSegmentsSchema = zm.lazy(() => zm.tuple([zm.literal(''), zm.hex().check(zm.length(32)), zm.literal('lists'), zm.uuidv4(), zm.literal('refresh'), zm.literal('')]));
 
 export interface PeriodicRefreshTarget {
 	accountId: string;
