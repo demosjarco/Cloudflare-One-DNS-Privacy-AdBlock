@@ -13,9 +13,15 @@ function findTranslation(tag: string) {
 	return locales.find((locale) => locale.toLowerCase() === tag.toLowerCase());
 }
 
+/** The variant of a language that `Intl` takes it to mean without a region: `zh-CN` for `zh` */
+function mainVariant(base: string) {
+	const { language, region } = new Intl.Locale(base).maximize();
+	return `${language}-${region}`;
+}
+
 /**
  * Picks the languages for a request from its `Accept-Language` header.
- * `messages` is the first one asked for that this app is translated to: as asked (`zh-CN`), else its base language (`de` for `de-AT`), and the app's own default when none is. `formatting` is the first one asked for at all, as dates can be written in any language.
+ * `messages` is the first one asked for that this app is translated to: as asked (`zh-TW`), else its base language (`de` for `de-AT`), else its main variant (`zh-CN` for `zh-HK`). The app's own default when none is. `formatting` is the first one asked for at all, as dates can be written in any language.
  */
 export function negotiateLocale(acceptLanguage: string | null) {
 	const requested = (acceptLanguage ?? '')
@@ -29,8 +35,14 @@ export function negotiateLocale(acceptLanguage: string | null) {
 		.filter((language): language is typeof language & { base: string } => language.base !== undefined && language.quality > 0)
 		.sort((a, b) => b.quality - a.quality);
 
+	const translations = requested.map(({ tag, base }) => {
+		// Another variant they asked for goes before the main one: `zh-HK, zh-TW` is `zh-TW`
+		const variants = requested.filter((other) => other.base === base).map((other) => other.tag);
+		return [tag, base, ...variants, mainVariant(base)].map(findTranslation).find((locale) => locale !== undefined);
+	});
+
 	return {
-		messages: requested.map(({ tag, base }) => findTranslation(tag) ?? findTranslation(base)).find((locale) => locale !== undefined) ?? baseLocale,
+		messages: translations.find((locale) => locale !== undefined) ?? baseLocale,
 		formatting: requested[0]?.tag ?? baseLocale,
 	};
 }
