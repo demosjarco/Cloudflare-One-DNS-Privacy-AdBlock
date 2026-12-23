@@ -35,7 +35,7 @@ export const onRequest: RequestHandler = async ({ sharedMap, platform, redirect,
 	// Session
 	const session = sharedMap.get('session') as Session | null;
 	// If there's no session, we can't do any binding checks, so we redirect to sign in immediately. This also avoids running the binding check code for unauthenticated users, which would be a waste of resources.
-	if (!session) throw redirect(307, `/auth/signin?callbackUrl=${url.pathname}`);
+	if (!session) throw redirect(307, `/login?callbackUrl=${encodeURIComponent(url.pathname)}`);
 
 	await Promise.allSettled([
 		// Locale
