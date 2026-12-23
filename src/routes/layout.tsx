@@ -39,7 +39,7 @@ export const useTimezone = routeLoader$(({ platform, locale }) => {
 
 export const useLocale = routeLoader$(({ locale }) => locale());
 
-/** Backs `ThemeToggle`'s initial active state - see `themePreferenceSchema` in theme-shared.ts for why entry.ssr.tsx can't just read this loader too. */
+/** Backs `ThemeToggle`'s initial active state */
 export const useThemePreference = routeLoader$(({ cookie }) => themePreferenceSchema.parse(cookie.get(THEME_COOKIE_NAME)?.value));
 
 export const useAuthToken = routeLoader$(async ({ request, platform, url, sharedMap }) => {
