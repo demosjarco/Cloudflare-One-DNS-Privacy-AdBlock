@@ -50,10 +50,10 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 				},
 				pages: {
 					// All of them, as Auth.js's own are left out of the build (see `~/lib/auth/unused/pages`)
-					signIn: '/login',
+					signIn: '/login/',
 					signOut: '/',
-					verifyRequest: '/login',
-					error: '/login/error',
+					verifyRequest: '/login/',
+					error: '/login/error/',
 				},
 				secret: platform.env.AUTH_SECRET,
 				session: {
