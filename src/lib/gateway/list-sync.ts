@@ -48,7 +48,7 @@ export function createSerialQueue(): SerialQueue {
 async function fetchBlocklist(event: RequestEventBase, url: string, overflow: OverflowStrategy, capacity: number, signal: AbortSignal) {
 	const [{ machine, release, type }, { compatibility_date }] = await Promise.all([import('node:os'), import('../../../wrangler.json')]);
 	const details = [[type(), release()].filter((part) => part.trim().length > 0).join(' '), machine()].filter((part) => part.trim().length > 0).join('; ');
-	const userAgent = [`cfodpa/${event.platform.env.GIT_HASH?.substring(0, 7) ?? 'local'}`, details.length > 0 ? `(${details})` : undefined, `Workers/${compatibility_date}`, '(+https://github.com/demosjarco/Cloudflare-One-DNS-Privacy-AdBlock)'].filter(Boolean).join(' ');
+	const userAgent = [`cfodpa/${event.platform.env.CF_VERSION_METADATA.tag.substring(0, 7) || 'local'}`, details.length > 0 ? `(${details})` : undefined, `Workers/${compatibility_date}`, '(+https://github.com/demosjarco/Cloudflare-One-DNS-Privacy-AdBlock)'].filter(Boolean).join(' ');
 
 	return fetchPiholeBlocklist(url, { userAgent, limit: capacity, overflow, signal });
 }

@@ -1,8 +1,3 @@
-import { routeLoader$, type RequestHandler } from '@builder.io/qwik-city';
-
-export const onRequest: RequestHandler = ({ platform, sharedMap }) => {
-	const isLocal = !('GIT_HASH' in platform.env);
-	sharedMap.set('isLocal', isLocal);
-};
+import { routeLoader$ } from '@builder.io/qwik-city';
 
 export const useLocale = routeLoader$(({ locale }) => locale());

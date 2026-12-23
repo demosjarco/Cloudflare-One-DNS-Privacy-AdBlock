@@ -109,18 +109,20 @@ jobs:
       - wait: lint
       - run: echo "wrangler_version=$(npm ls wrangler --depth=0 --json | jq -r '.dependencies.wrangler.version')" >> $GITHUB_OUTPUT
         id: npm_wrangler_version
+      # The message is anything a PR title can hold, and a quote or backslash in it would end the argument early in the command below
+      - run: echo "message=$(git log -1 --format=%s | tr '"\\' "'/")" >> "$GITHUB_OUTPUT"
+        id: commit
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         id: wrangler
         with:
           wranglerVersion: ${{ steps.npm_wrangler_version.outputs.wrangler_version }}
           apiToken: ${{ secrets.WORKER_DEPLOY_CF_API_TOKEN }}
           accountId: ${{ secrets.CF_ACCOUNT_ID }}
-          vars: |
-            GIT_HASH
+          # Previews don't need this, `wrangler preview` does it by itself in CI
+          command: deploy --tag ${{ github.sha }} --message "${{ steps.commit.outputs.message }}"
           secrets: |
             AUTH_SECRET
             CF_OAUTH_SECRET
         env:
-          GIT_HASH: ${{ github.sha }}
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           CF_OAUTH_SECRET: ${{ secrets.CF_OAUTH_SECRET }}
