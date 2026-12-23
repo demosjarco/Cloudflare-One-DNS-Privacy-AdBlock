@@ -23,7 +23,7 @@ export const RouterHead = component$(() => {
 			<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 			<meta name="application-name" content={APP_SHORT_NAME} />
 			<meta name="description" content={m.app_description()} />
-			<link rel="icon" type="image/svg+xml" href="/cfodpa.svg" />
+			<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
 			{head.meta.map((meta) => (
 				<meta key={meta.key} {...meta} />
