@@ -50,6 +50,21 @@ function keepSidesApart(): Plugin {
 	};
 }
 
+/**
+ * qwik-city bundles its own Zod 3 and can't be built without it, as `@auth/qwik` validates with qwik-city's `zod$`.
+ * Hands it a small stand-in on this app's `zod/mini` instead, so there's one Zod in the Worker
+ */
+function currentZod(): Plugin {
+	return {
+		name: 'current-zod',
+		enforce: 'pre',
+		resolveId(id, importer) {
+			if (id.toLowerCase() !== 'zod' || !importer || !/node_modules\/@builder\.io\/qwik-city\//i.test(importer.replaceAll('\\', '/'))) return;
+			return fileURLToPath(new URL('./src/lib/validation/qwik-city-zod.ts', import.meta.url));
+		},
+	};
+}
+
 /** `tmp/stats.client.html` and `tmp/stats.server.html`: a report for each build, so the Worker's doesn't replace the browser's */
 function bundleStats(): Plugin {
 	let report: Plugin | undefined;
@@ -77,6 +92,7 @@ function bundleStats(): Plugin {
 export default defineConfig(async ({ command }) => {
 	return {
 		plugins: [
+			currentZod(),
 			tailwindcss(),
 			qwikCity({ platform: command === 'serve' ? await import('wrangler').then(({ getPlatformProxy }) => getPlatformProxy()) : {} }),
 			qwikVite(),

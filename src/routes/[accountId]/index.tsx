@@ -1,5 +1,5 @@
 import { $, component$, useComputed$, useStore } from '@builder.io/qwik';
-import { Link, routeAction$, routeLoader$, useLocation, useNavigate, zod$, type DocumentHead } from '@builder.io/qwik-city';
+import { Link, routeAction$, routeLoader$, useLocation, useNavigate, type DocumentHead } from '@builder.io/qwik-city';
 import { LuExternalLink, LuRefreshCw } from '@qwikest/icons/lucide';
 import { TrafficPolicyCard } from '~/components/gateway/traffic-policy-card';
 import { type PolicyState } from '~/components/gateway/tri-state-control';
@@ -18,6 +18,7 @@ import { listDnsLocations } from '~/lib/gateway/locations';
 import { buildTraffic, parseTraffic, type PolicyKind } from '~/lib/gateway/policy-expression';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
 import { listRefreshPath, type PeriodicRefreshTarget } from '~/lib/periodic-refresh';
+import { zodMini$ } from '~/lib/validation/zod-mini';
 import { createManagedRule, deleteManagedRule, findManagedRule, ruleIncludesAllLists, ruleIncludesAnyList, updateManagedRuleFull, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
 import { useManagedRules, useToggleListPolicy } from './layout';
@@ -67,11 +68,6 @@ const useManagedLists = routeLoader$(async ({ resolveValue, params, platform, re
  * the plan: create on `deleted -> enabled/disabled`, a full-PUT update (categories/locations and/or
  * `enabled`, `precedence` always carried through unchanged) on `enabled <-> disabled` or a selection-only
  * change, and delete on `-> deleted`.
- *
- * `zod$` here must use its callback form: `qwik-city` bundles its own internal zod (v3) for form
- * validation, distinct from this app's top-level zod (v4, used elsewhere as `zod/mini`) - passing a
- * schema built from the app's own zod doesn't type-check against `zod$`'s expected schema type. The
- * callback's `z` parameter *is* qwik-city's bundled zod.
  */
 export const useUpdatePolicy = routeAction$(
 	async (data, event) => {
@@ -129,18 +125,18 @@ export const useUpdatePolicy = routeAction$(
 
 		return { ok: true as const };
 	},
-	zod$((z) =>
-		z.object({
-			kind: z.enum(['dns', 'http']),
+	zodMini$((zm) =>
+		zm.object({
+			kind: zm.enum(['dns', 'http']),
 			/** Present only when a tri-state segment button was the form's submitter - see `traffic-policy-card.tsx`. */
-			state: z.enum(['enabled', 'disabled', 'deleted']).optional(),
+			state: zm.optional(zm.enum(['enabled', 'disabled', 'deleted'])),
 			/** The card's last-known persisted state, resent as a hidden field so a category/location-only change (no tri-state button clicked) still knows what to keep the rule at. */
-			currentState: z.enum(['enabled', 'disabled']),
-			categoryIds: z.array(z.coerce.number().int()).optional().default([]),
+			currentState: zm.enum(['enabled', 'disabled']),
+			categoryIds: zm._default(zm.array(zm.pipe(zm.coerce.number(), zm.int())), []),
 			/** Posted under its own field name by `category-toggles.tsx` - security categories need Gateway's separate `security_category` selector. */
-			securityCategoryIds: z.array(z.coerce.number().int()).optional().default([]),
-			locationScope: z.enum(['all', 'selected']).optional().default('all'),
-			locationIds: z.array(z.string()).optional().default([]),
+			securityCategoryIds: zm._default(zm.array(zm.pipe(zm.coerce.number(), zm.int())), []),
+			locationScope: zm._default(zm.enum(['all', 'selected']), 'all'),
+			locationIds: zm._default(zm.array(zm.string()), []),
 		}),
 	),
 );
@@ -172,16 +168,12 @@ export const useCreateList = routeAction$(
 			return event.fail(classified.status, { error: classified.error, message: classified.message });
 		}
 	},
-	zod$((z) =>
-		z.object({
-			url: z
-				.string()
-				.trim()
-				.url()
-				.refine((value) => /^https?:\/\//i.test(value), { message: 'Only http(s) URLs are supported' }),
-			overflow: z.enum(OVERFLOW_STRATEGIES),
-			limit: z.coerce.number().refine(isValidEntryLimit),
-			maxLists: z.coerce.number().int().min(1).max(MAX_LISTS_PER_ACCOUNT),
+	zodMini$((zm) =>
+		zm.object({
+			url: zm.url({ protocol: /^https?$/i, error: 'Only http(s) URLs are supported' }),
+			overflow: zm.enum(OVERFLOW_STRATEGIES),
+			limit: zm.coerce.number().check(zm.refine(isValidEntryLimit)),
+			maxLists: zm.pipe(zm.coerce.number(), zm.int().check(zm.gte(1), zm.lte(MAX_LISTS_PER_ACCOUNT))),
 		}),
 	),
 );

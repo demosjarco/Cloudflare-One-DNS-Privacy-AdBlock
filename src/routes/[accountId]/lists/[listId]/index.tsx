@@ -1,5 +1,5 @@
 import { component$ } from '@builder.io/qwik';
-import { Form, Link, routeAction$, routeLoader$, useLocation, zod$, type DocumentHead } from '@builder.io/qwik-city';
+import { Form, Link, routeAction$, routeLoader$, useLocation, type DocumentHead } from '@builder.io/qwik-city';
 import { LuArrowLeft, LuExternalLink, LuRefreshCw, LuTrash2 } from '@qwikest/icons/lucide';
 import { AutoRefreshToggle, useAutoRefresh } from '~/components/lists/auto-refresh';
 import { ListEntriesTable } from '~/components/lists/chunk-entries';
@@ -11,6 +11,7 @@ import { formatDateTime } from '~/lib/format-date';
 import { classifySyncError, deleteListGroup, effectiveMaxLists, syncListGroup } from '~/lib/gateway/list-sync';
 import { findGroupByListId, findManagedLists, isValidEntryLimit, MAX_LISTS_PER_ACCOUNT, SUGGESTED_ENTRY_LIMITS, type ManagedListGroup } from '~/lib/gateway/lists';
 import { ruleIncludesAllLists } from '~/lib/gateway/rules';
+import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
 import { useManagedRules, useToggleListPolicy } from '../../layout';
 
@@ -73,11 +74,11 @@ export const useRefreshList = routeAction$(
 			return event.fail(classified.status, { error: classified.error, message: classified.message });
 		}
 	},
-	zod$((z) =>
-		z.object({
-			overflow: z.enum(OVERFLOW_STRATEGIES),
-			limit: z.coerce.number().refine(isValidEntryLimit),
-			maxLists: z.coerce.number().int().min(1).max(MAX_LISTS_PER_ACCOUNT),
+	zodMini$((zm) =>
+		zm.object({
+			overflow: zm.enum(OVERFLOW_STRATEGIES),
+			limit: zm.coerce.number().check(zm.refine(isValidEntryLimit)),
+			maxLists: zm.pipe(zm.coerce.number(), zm.int().check(zm.gte(1), zm.lte(MAX_LISTS_PER_ACCOUNT))),
 		}),
 	),
 );
