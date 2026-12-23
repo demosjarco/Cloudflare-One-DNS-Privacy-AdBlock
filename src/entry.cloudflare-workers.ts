@@ -1,12 +1,10 @@
 import type { EnvVars } from '~/types';
-
-// @ts-expect-error this gets generated automatically later in the build process
-import { fetch as assetFetch } from '../server/entry.cloudflare-pages';
+import { fetch as assetFetch } from './entry.cloudflare-pages';
 
 export default {
 	/**
 	 * @link https://qwik.dev/docs/deployments/cloudflare-pages/#cloudflare-pages-entry-middleware
 	 */
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-	fetch: assetFetch,
+	// Qwik City types `env.ASSETS` with the DOM's `Response` rather than the Workers one
+	fetch: assetFetch as unknown as ExportedHandlerFetchHandler<EnvVars>,
 } satisfies ExportedHandler<EnvVars>;
