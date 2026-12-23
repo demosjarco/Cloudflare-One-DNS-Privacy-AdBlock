@@ -225,7 +225,8 @@ jobs:
 
           # `--json`'s exact key shape isn't nailed down in the (beta) docs, so try the documented
           # candidates and fail loudly rather than post an empty/wrong URL.
-          PREVIEW_URL=$(printf '%s' "$COMMAND_OUTPUT" | jq -er '.preview_urls[0] // .preview.urls[0] // .url // empty')
+          # With `no_bundle`, wrangler lists the uploaded modules on stdout before the JSON even with `--json`, so skip to the first line that opens an object.
+          PREVIEW_URL=$(printf '%s' "$COMMAND_OUTPUT" | sed -n '/^{/,$p' | jq -er '.preview_urls[0] // .preview.urls[0] // .url // empty')
 
           if [ -z "$PREVIEW_URL" ]; then
             echo "::error::couldn't find a preview URL in wrangler's --json output - check the wrangler step's logs above and adjust the jq filter in this step to match the actual JSON shape"
