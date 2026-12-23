@@ -9,11 +9,13 @@ import { LIST_ITEMS_PER_PAGE, listManagedListItemsPage, type ManagedList } from 
 import * as m from '~/paraglide/messages';
 
 /** Same shapes the route guards enforce on `accountId`/`listId` (see the two `layout.tsx` `onRequest`s); `page` is bounded by the largest list the API allows divided by the page size, with headroom for raised Enterprise caps. */
-const pageRequestSchema = zm.object({
-	accountId: zm.hex().check(zm.trim(), zm.length(32)),
-	listId: zm.uuidv4(),
-	page: zm.int().check(zm.gte(1), zm.lte(100)),
-});
+const pageRequestSchema = zm.lazy(() =>
+	zm.object({
+		accountId: zm.hex().check(zm.trim(), zm.length(32)),
+		listId: zm.uuidv4(),
+		page: zm.int().check(zm.gte(1), zm.lte(100)),
+	}),
+);
 
 export interface ListItemsPage {
 	/** Hostnames only - the item objects' other fields (`created_at`, per-item description) aren't shown, so they don't cross the wire. */

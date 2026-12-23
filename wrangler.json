@@ -1,14 +1,16 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "cfodpa",
-	"main": "src/entry.cloudflare-workers.ts",
+	"main": "server/entry.cloudflare-workers.js",
+	"no_bundle": true,
+	"find_additional_modules": true,
+	"base_dir": "server",
+	"rules": [{ "type": "ESModule", "globs": ["**/*.js"], "fallthrough": true }],
 	"compatibility_date": "2026-12-17",
-	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "request_signal_passthrough"],
+	"compatibility_flags": ["nodejs_compat", "no_nodejs_compat_v2", "global_fetch_strictly_public", "request_signal_passthrough"],
 	"workers_dev": false,
 	"preview_urls": false,
 	"route": { "pattern": "cfodpa.demosjarco.dev", "custom_domain": true, "previews_enabled": true },
-	"minify": true,
-	"keep_names": false,
 	"upload_source_maps": true,
 	"observability": { "logs": { "enabled": true, "invocation_logs": true, "persist": false }, "issues": { "enabled": true }, "traces": { "enabled": true, "persist": true, "head_sampling_rate": 0.05 } },
 	"limits": { "cpu_ms": 30000, "subrequests": 10000000 },
@@ -24,7 +26,8 @@
 	},
 	"previews": {
 		"vars": {
-			"NODE_ENV": "preview"
+			"NODE_ENV": "preview",
+			"CF_OAUTH_ID": "313e2ae257d550c979da3c6d868ab053"
 		}
 	}
 }

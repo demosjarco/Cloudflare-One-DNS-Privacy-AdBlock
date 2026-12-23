@@ -43,7 +43,7 @@ export function createSerialQueue(): SerialQueue {
 /**
  * Pulls the source with this app's `User-Agent` and applies the overflow strategy at `capacity` entries.
  *
- * The `User-Agent` lets list maintainers see who's pulling and from where - live on Workers it resolves to e.g. `cfodpa/163111b (Linux; x86_64) Workers/2026-09-11 (+https://github.com/...)`. `node:os` and `wrangler.json` are imported lazily: `node:os` only exists under `nodejs_compat` (and isn't in Vite's externals list, so a static import would get pulled into the client manifest scan), and the JSON is only wanted for its `compatibility_date`.
+ * The `User-Agent` lets list maintainers see who's pulling and from where - live on Workers it resolves to e.g. `cfodpa/163111b (Linux; x86_64) Workers/2026-09-11 (+https://github.com/...)`. `node:os` and `wrangler.json` are imported lazily: `node:os` only exists under `nodejs_compat` (and a static import would get pulled into the browser's build, which has nothing to resolve it to), and the JSON is only wanted for its `compatibility_date`.
  */
 async function fetchBlocklist(event: RequestEventBase, url: string, overflow: OverflowStrategy, capacity: number, signal: AbortSignal) {
 	const [{ machine, release, type }, { compatibility_date }] = await Promise.all([import('node:os'), import('../../../wrangler.json')]);

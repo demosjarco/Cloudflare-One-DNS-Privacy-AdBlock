@@ -1,5 +1,5 @@
 import { component$, Slot } from '@builder.io/qwik';
-import { routeAction$, routeLoader$, zod$, type RequestHandler } from '@builder.io/qwik-city';
+import { routeAction$, routeLoader$, type RequestHandler } from '@builder.io/qwik-city';
 import { APIError } from 'cloudflare';
 import * as zm from 'zod/mini';
 import { getCloudflareAccessToken } from '~/lib/auth/cloudflare-token';
@@ -7,6 +7,7 @@ import { isZeroTrustUninitialized } from '~/lib/gateway/list-sync';
 import { findManagedRules, setManagedRuleListMembership, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
 import { setIssueContext } from '~/lib/tracing';
+import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken } from '~/routes/layout';
 
 export const onRequest: RequestHandler = ({ params, platform, redirect }) => {
@@ -40,7 +41,6 @@ export const useManagedRules = routeLoader$(async ({ resolveValue, params, platf
 
 /**
  * Flips one synced source's membership in the managed DNS or HTTP rule - every Cloudflare list the source is chunked across, in one write. The checkbox is only present in the form data when checked, so a missing `included` means "remove".
- * See the `zod$` callback note on `useUpdatePolicy` in `./index.tsx` for why the schema is built from qwik-city's bundled zod.
  */
 export const useToggleListPolicy = routeAction$(
 	async (data, event) => {
@@ -57,11 +57,11 @@ export const useToggleListPolicy = routeAction$(
 			throw err;
 		}
 	},
-	zod$((z) =>
-		z.object({
-			listIds: z.array(z.string().uuid()).min(1),
-			kind: z.enum(['dns', 'http']),
-			included: z.coerce.boolean().optional().default(false),
+	zodMini$((zm) =>
+		zm.object({
+			listIds: zm.array(zm.guid()).check(zm.minLength(1)),
+			kind: zm.enum(['dns', 'http']),
+			included: zm._default(zm.coerce.boolean(), false),
 		}),
 	),
 );

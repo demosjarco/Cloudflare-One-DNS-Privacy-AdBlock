@@ -2,3 +2,8 @@ _worker.js
 _routes.json
 _headers
 _redirects
+# Source maps are uploaded only through wrangler's `upload_source_maps`, never as public assets
+*.map
+# What the builds leave for each other, not for the browser. The Worker has its own copy of the manifest
+q-manifest.json
+.vite

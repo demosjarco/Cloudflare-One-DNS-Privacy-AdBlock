@@ -24,33 +24,36 @@ export function isValidEntryLimit(limit: number) {
 	return Number.isInteger(limit) && (limit === SUGGESTED_ENTRY_LIMITS.standard || limit >= SUGGESTED_ENTRY_LIMITS.enterprise);
 }
 
-const sharedMetaFields = {
+/** A function, and the schemas below `zm.lazy()` like every module-level one in this app: Zod builds a schema where it's declared, which would add to the Worker's startup */
+const sharedMetaFields = () => ({
 	url: zm.url(),
 	fetchedAt: zm.iso.datetime(),
 	overflow: zm.enum(OVERFLOW_STRATEGIES),
 	limit: zm.int().check(zm.refine(isValidEntryLimit)),
 	/** Unique hostnames in the source at the last fetch, so the UI can show how much the capacity truncated. */
 	sourceCount: zm.int(),
-};
+});
 
 /** The pre-chunking format: one source, one list. Still parsed so nothing synced by an older build goes invisible; rewritten as v2 on its next refresh. */
-const managedListMetaV1Schema = zm.object({ v: zm.literal(1), ...sharedMetaFields });
+const managedListMetaV1Schema = zm.lazy(() => zm.object({ v: zm.literal(1), ...sharedMetaFields() }));
 
 /**
  * Everything this app needs to re-sync a list lives in the list's own `description` on Cloudflare's side (zero retention on this server). Tested by hand: the API accepted an 860,000-character description, so the JSON size is a non-issue.
  *
  * One source URL may be spread across several Cloudflare lists ("chunks") when it exceeds the per-list entry limit. Every chunk carries the full metadata, so the group can be rebuilt from any one of them: the chunks of a source find each other by `url` (compared case-insensitively - the same key the duplicate-source check uses), and `part` orders them.
  */
-export const managedListMetaSchema = zm.object({
-	v: zm.literal(2),
-	...sharedMetaFields,
-	/** The user's ceiling on how many Cloudflare lists this source may occupy. Re-checked against the account's free list slots on every sync, so the number actually used can be lower. */
-	maxLists: zm.int().check(zm.gte(1)),
-	/** 1-based position of this chunk within its group as of the last sync that wrote it. */
-	part: zm.int().check(zm.gte(1)),
-	/** How many chunks the group had as of the last sync that wrote this one - informational (the dashboard reader sees "2 of 5"); the live chunk count is whatever `findManagedLists` finds. */
-	parts: zm.int().check(zm.gte(1)),
-});
+export const managedListMetaSchema = zm.lazy(() =>
+	zm.object({
+		v: zm.literal(2),
+		...sharedMetaFields(),
+		/** The user's ceiling on how many Cloudflare lists this source may occupy. Re-checked against the account's free list slots on every sync, so the number actually used can be lower. */
+		maxLists: zm.int().check(zm.gte(1)),
+		/** 1-based position of this chunk within its group as of the last sync that wrote it. */
+		part: zm.int().check(zm.gte(1)),
+		/** How many chunks the group had as of the last sync that wrote this one - informational (the dashboard reader sees "2 of 5"); the live chunk count is whatever `findManagedLists` finds. */
+		parts: zm.int().check(zm.gte(1)),
+	}),
+);
 export type ManagedListMeta = zm.infer<typeof managedListMetaSchema>;
 
 export interface ManagedList {

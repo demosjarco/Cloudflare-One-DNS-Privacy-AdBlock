@@ -15,16 +15,20 @@ export interface VerifiedAccount {
 	name: string;
 }
 
-const verifiedAccountSchema = zm.object({
-	id: zm.string(),
-	name: zm.string(),
-});
+const verifiedAccountSchema = zm.lazy(() =>
+	zm.object({
+		id: zm.string(),
+		name: zm.string(),
+	}),
+);
 
-const verifiedAccountsPayloadSchema = zm.object({
-	// The JWT `sub` (a per-sign-in random UUID from auth.js, not the Cloudflare user id) this cache was built for. A mismatch - re-login, a different user on a shared browser - invalidates the cookie immediately instead of leaking the previous session's accounts for the rest of the TTL.
-	sub: zm.string(),
-	accounts: zm.array(verifiedAccountSchema),
-});
+const verifiedAccountsPayloadSchema = zm.lazy(() =>
+	zm.object({
+		// The JWT `sub` (a per-sign-in random UUID from auth.js, not the Cloudflare user id) this cache was built for. A mismatch - re-login, a different user on a shared browser - invalidates the cookie immediately instead of leaking the previous session's accounts for the rest of the TTL.
+		sub: zm.string(),
+		accounts: zm.array(verifiedAccountSchema),
+	}),
+);
 
 /** Returns `undefined` on a missing, malformed, tampered, or session-mismatched cookie - any of those must fall back to re-probing, never to trusting stale/foreign data. */
 export function readVerifiedAccounts(cookie: Cookie, sub: string): VerifiedAccount[] | undefined {
