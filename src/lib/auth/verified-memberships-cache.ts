@@ -5,10 +5,10 @@ import * as zm from 'zod/mini';
 export const VERIFIED_ACCOUNTS_COOKIE = 'zt_verified_accounts';
 
 /**
- * @link https://developers.cloudflare.com/fundamentals/api/reference/limits/
- * Matches Cloudflare's own API rate-limit window (1,200 requests/5 min per user) - long enough that a warm cache skips re-probing on every navigation, short enough that a membership change (removed from an account, grant revoked) is never stale for more than one window.
+ * How long a membership change (added to or removed from an account) can take to show. Every page load after this runs out waits for the probes again, which about doubles it.
+ * Staleness only affects which accounts are listed: Cloudflare still checks the token on every call, and signing in again starts over (see `sub` below).
  */
-export const VERIFIED_ACCOUNTS_TTL_SECONDS = 300;
+export const VERIFIED_ACCOUNTS_TTL_SECONDS = 60 * 60;
 
 export interface VerifiedAccount {
 	id: string;

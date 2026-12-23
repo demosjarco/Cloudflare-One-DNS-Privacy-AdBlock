@@ -22,7 +22,7 @@ export const onRequest: RequestHandler = ({ sharedMap, redirect, url }) => {
 	// Session
 	const session = sharedMap.get('session') as Session | null;
 	// If there's no session, we can't do any binding checks, so we redirect to sign in immediately. This also avoids running the binding check code for unauthenticated users, which would be a waste of resources.
-	if (!session) throw redirect(307, `/login?callbackUrl=${encodeURIComponent(url.pathname)}`);
+	if (!session) throw redirect(307, `/login/?callbackUrl=${encodeURIComponent(url.pathname)}`);
 };
 
 export function rawTimezone(platform: QwikCityPlatform, locale: Intl.LocalesArgument) {
@@ -48,12 +48,20 @@ export const useAuthToken = routeLoader$(async ({ request, platform, url, shared
 	return noSerialize(token ?? undefined);
 });
 
+/** The most Cloudflare allows */
+const MEMBERSHIPS_PER_PAGE = 50;
+
+/** Whether a failed call says nothing about access: no response at all, rate limited, or an error on Cloudflare's side */
+function isTemporary(error: unknown) {
+	return error instanceof APIError && (typeof error.status !== 'number' || error.status === 408 || error.status === 429 || error.status >= 500);
+}
+
 /**
  * `GET /memberships` lists every account the signed-in human belongs to platform-wide - not just the one account the OAuth consent screen scoped this token's Zero Trust grant to (see `cloudflare-provider.ts`), and there's no claim on the token that says which one that was.
  * The only way to find out is to probe: `*.write` scopes also authorize the matching reads, so for each candidate account we make the cheapest possible authenticated call in that scope - a single-object account config read, not a list - and keep only the accounts where it succeeds.
  * Probes run in parallel (`Promise.allSettled`): Workers bill CPU time, not wall time, so N concurrent awaits on I/O cost the same as one.
  *
- * Not deferred: the verified-accounts cache is a cookie, and a cookie set from inside a deferred loader's inner function never reaches the response - qwik-city's platform adapters (see e.g. `middleware/cloudflare-pages`) construct the real `Response` (headers, `Set-Cookie` included) from `requestEvent.getWritableStream()` *before* awaiting `render()`, which is what resolves a deferred loader's inner function. So this has to block like a normal loader for the write to land; the cache is what keeps that cheap on every request after the first one in a given 5-minute window.
+ * Not deferred: the verified-accounts cache is a cookie, and a cookie set from inside a deferred loader's inner function never reaches the response - qwik-city's platform adapters (see e.g. `middleware/cloudflare-pages`) construct the real `Response` (headers, `Set-Cookie` included) from `requestEvent.getWritableStream()` *before* awaiting `render()`, which is what resolves a deferred loader's inner function. So this has to block like a normal loader for the write to land; the cache is what keeps that cheap on every request until it expires (`VERIFIED_ACCOUNTS_TTL_SECONDS`).
  *
  * @link https://developers.cloudflare.com/api/resources/memberships/methods/list/
  * @link https://developers.cloudflare.com/api/resources/zero_trust/subresources/gateway/subresources/configurations/methods/get/
@@ -72,17 +80,20 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 	let candidates: Membership[];
 	try {
 		const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseMemberships] });
-		candidates = await Array.fromAsync(
-			client.memberships.list(
-				{
-					// Max allowed
-					per_page: 50,
-					// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
-					status: 'accepted',
-				},
-				{ signal: (platform.request ?? request).signal },
-			),
+		let page = await client.memberships.list(
+			{
+				per_page: MEMBERSHIPS_PER_PAGE,
+				// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
+				status: 'accepted',
+			},
+			{ signal: (platform.request ?? request).signal },
 		);
+		candidates = [...page.result];
+		// Not the SDK's own iteration: that only stops at an empty page, so it always makes one more request than there are pages
+		while (page.result.length === MEMBERSHIPS_PER_PAGE) {
+			page = await page.getNextPage();
+			candidates.push(...page.result);
+		}
 	} catch (err) {
 		if (err instanceof APIError) return fail(typeof err.status === 'number' ? err.status : 502, { error: err.message });
 		throw err;
@@ -109,7 +120,9 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 
 	const verified = probes.filter((probe): probe is PromiseFulfilledResult<VerifiedAccount> => probe.status === 'fulfilled').map((probe) => probe.value);
 
-	if (sub) writeVerifiedAccounts(cookie, sub, verified, url.protocol === 'https:');
+	// Without an answer for every account, the list may be missing some. That's fine for this page, but not to keep. Nor is an empty list, as whoever sees that is likely to fix their access and reload
+	const complete = !probes.some((probe) => probe.status === 'rejected' && isTemporary(probe.reason));
+	if (sub && complete && verified.length > 0) writeVerifiedAccounts(cookie, sub, verified, url.protocol === 'https:');
 
 	return verified;
 });
@@ -244,7 +257,7 @@ export default component$(() => {
 						<Resource value={currentUser} onPending={() => renderUserPanel({})} onRejected={() => renderUserPanel({})} onResolved={renderUserPanel} />
 						<div class="bg-kumo-line -mx-1.5 my-1.5 h-px" />
 						<Form action={signOut}>
-							<input type="hidden" name="redirectTo" value="/login" />
+							<input type="hidden" name="redirectTo" value="/login/" />
 							<button type="submit" onClick$={() => hideDropdown('user-menu')} class="text-kumo-danger hover:bg-kumo-tint flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm">
 								<LuLogOut class="h-4 w-4" />
 								{m.sidebar_sign_out()}
