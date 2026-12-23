@@ -16,7 +16,7 @@ export const runtimeModules = [/^node:/, /^cloudflare:/];
  * What must never reach the browser: the auth secrets' handling and tokens, the Worker's entries and config, the packages only they use, and anything Node or the Workers runtime provides.
  * Qwik drops a `routeLoader$`, `routeAction$` or `server$` body from the browser's build, and the imports only that body used go with it. Use one of these from a component or an event handler (or from a `$` function Qwik doesn't know is server-only, like `QwikAuth$`) and it stays
  */
-const serverOnly = [/^src\/(lib\/auth\/|lib\/tracing\.ts|entry\.(cloudflare|ssr|preview))/i, /^wrangler\.json/i, /node_modules\/(cloudflare|@auth\/core|@panva\/hkdf|jose|oauth4webapi|preact|preact-render-to-string|wrangler)\//i, /^(node|cloudflare):/i, /__vite-browser-external/i];
+const serverOnly = [/^src\/(lib\/auth\/|lib\/(server-timing|tracing)\.ts|entry\.(cloudflare|ssr|preview))/i, /^wrangler\.json/i, /node_modules\/(cloudflare|@auth\/core|@panva\/hkdf|jose|oauth4webapi|preact|preact-render-to-string|wrangler)\//i, /^(node|cloudflare):/i, /__vite-browser-external/i];
 /** What must never reach the Worker: what only runs in a page or a service worker, what only builds the app, and a Node module swapped for the browser's empty stub */
 const browserOnly = [/^src\/routes\/service-worker\.ts/i, /node_modules\/(flowbite|@popperjs|vite|wrangler|miniflare)\//i, /__vite-browser-external/i];
 /** The repository's folder, which the paths above start from */

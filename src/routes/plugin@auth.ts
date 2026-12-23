@@ -1,11 +1,13 @@
 import { QwikAuth$ } from '@auth/qwik';
+import type { RequestHandler } from '@builder.io/qwik-city';
 import { isServer } from '@builder.io/qwik/build';
 import Cloudflare from '~/lib/auth/cloudflare-provider';
 import { accountToCloudflareTokenSet, refreshCloudflareTokenSet, SESSION_JWT_KEY } from '~/lib/auth/cloudflare-token';
+import { ServerTiming } from '~/lib/server-timing';
 import { setIssueContext } from '~/lib/tracing';
 
 // Qwik doesn't know `QwikAuth$` is server-only, so without the `isServer` branch its callback and everything it imports end up in the browser's build
-export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ platform, sharedMap, url, cookie }) => {
+const auth = QwikAuth$(({ platform, sharedMap, url, cookie }) => {
 	// Auth.js refuses every request, including the session lookup on each page, with a "server configuration" error while the callback URL cookie isn't an http(s) URL (seen in production with the value wrapped in quotes)
 	const badCookie = isServer
 		? ['__Secure-authjs.callback-url', 'authjs.callback-url'].find((name) => {
@@ -51,7 +53,8 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 
 						// Subsequent requests: refresh proactively once we're within 60s of expiry.
 						if (token.cloudflare && token.cloudflare.expiresAt - 60 < Math.floor(Date.now() / 1000)) {
-							const refreshed = await refreshCloudflareTokenSet(token.cloudflare, platform.env.CF_OAUTH_ID, platform.env.CF_OAUTH_SECRET);
+							const current = token.cloudflare;
+							const refreshed = await ServerTiming.wrap(sharedMap, 'token-refresh', () => refreshCloudflareTokenSet(current, platform.env.CF_OAUTH_ID, platform.env.CF_OAUTH_SECRET));
 							// Refresh failed (e.g. revoked/expired refresh token) - drop the dead token set rather than keep serving a stale one.
 							token.cloudflare = refreshed;
 						}
@@ -84,3 +87,7 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 			}
 		: { providers: [] };
 });
+
+export const { useSession, useSignIn, useSignOut } = auth;
+
+export const onRequest: RequestHandler = (event) => ServerTiming.wrap(event, 'auth', () => auth.onRequest(event));

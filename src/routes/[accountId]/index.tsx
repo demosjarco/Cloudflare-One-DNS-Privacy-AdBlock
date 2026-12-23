@@ -18,6 +18,7 @@ import { listDnsLocations } from '~/lib/gateway/locations';
 import { buildTraffic, parseTraffic, type PolicyKind } from '~/lib/gateway/policy-expression';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
 import { listRefreshPath, type PeriodicRefreshTarget } from '~/lib/periodic-refresh';
+import { ServerTiming } from '~/lib/server-timing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { createManagedRule, deleteManagedRule, findManagedRule, ruleIncludesAllLists, ruleIncludesAnyList, updateManagedRuleFull, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
@@ -39,27 +40,30 @@ export const head: DocumentHead = () => ({
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useManagedCategories = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useManagedCategories = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { categories: [], failed: true };
 
-	return resolveManagedCategories(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'categories', () => resolveManagedCategories(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useDnsLocations = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useDnsLocations = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { locations: [], failed: true };
 
-	return listDnsLocations(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'locations', () => listDnsLocations(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useManagedLists = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useManagedLists = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { lists: [], groups: [], totalLists: 0, failed: true };
 
-	return findManagedLists(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'lists', () => findManagedLists(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 /**

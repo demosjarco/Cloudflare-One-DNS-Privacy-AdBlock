@@ -5,6 +5,7 @@ import { chunkNameFrom, createManagedList, deleteManagedList, managedListNameFor
 import type { PolicyKind } from '~/lib/gateway/policy-expression';
 import { findManagedRules, ruleIncludesAnyList, setManagedRuleListMembership } from '~/lib/gateway/rules';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
+import { ServerTiming } from '~/lib/server-timing';
 
 export type ListSyncErrorCode = 'fetch-http' | 'fetch-network' | 'fetch-empty' | 'fetch-too-large' | 'cloudflare' | typeof ZERO_TRUST_UNINITIALIZED | 'lookup-failed' | 'multiple-matches';
 
@@ -94,7 +95,7 @@ export async function syncListGroup(event: RequestEventBase, apiToken: string, a
 	if (allowedLists < 1) throw new Error('No list slots available on this account');
 
 	// The one place a whole source is in memory: the fetcher's dedup set becomes this array, each chunk below is a short-lived slice of it, and all of it is garbage once the request returns - nothing is cached anywhere.
-	const fetched = await fetchBlocklist(event, url, overflow, limit * allowedLists, signal);
+	const fetched = await ServerTiming.wrap(event, 'source', () => fetchBlocklist(event, url, overflow, limit * allowedLists, signal));
 	const parts = Math.ceil(fetched.domains.length / limit);
 	const existingIds = existing.map((chunk) => chunk.id);
 
@@ -114,22 +115,24 @@ export async function syncListGroup(event: RequestEventBase, apiToken: string, a
 	const baseMeta = { v: 2 as const, url, fetchedAt: new Date().toISOString(), overflow, limit, maxLists, sourceCount: fetched.sourceCount, parts };
 	const primaryName = existing[0]?.name;
 	const chunkIds: string[] = [];
-	for (let index = 0; index < parts; index++) {
-		const part = index + 1;
-		const domains = fetched.domains.slice(index * limit, part * limit);
-		const meta: ManagedListMeta = { ...baseMeta, part };
-		const current = existing[index];
+	await ServerTiming.wrap(event, 'list-writes', async () => {
+		for (let index = 0; index < parts; index++) {
+			const part = index + 1;
+			const domains = fetched.domains.slice(index * limit, part * limit);
+			const meta: ManagedListMeta = { ...baseMeta, part };
+			const current = existing[index];
 
-		if (current) {
-			await replaceManagedListContents(apiToken, accountId, current, { meta, domains }, signal);
-			chunkIds.push(current.id);
-		} else {
-			const name = primaryName === undefined ? managedListNameFor(url, fetched.title, part) : chunkNameFrom(primaryName, part);
-			const created = await createManagedList(apiToken, accountId, { name, meta, domains }, signal);
-			if (!created.id) throw new Error('Cloudflare returned a list without an id');
-			chunkIds.push(created.id);
+			if (current) {
+				await replaceManagedListContents(apiToken, accountId, current, { meta, domains }, signal);
+				chunkIds.push(current.id);
+			} else {
+				const name = primaryName === undefined ? managedListNameFor(url, fetched.title, part) : chunkNameFrom(primaryName, part);
+				const created = await createManagedList(apiToken, accountId, { name, meta, domains }, signal);
+				if (!created.id) throw new Error('Cloudflare returned a list without an id');
+				chunkIds.push(created.id);
+			}
 		}
-	}
+	});
 
 	for (const kind of wiredKinds) await ruleWrites(() => setGroupMembership(apiToken, accountId, kind, chunkIds, true, signal));
 
