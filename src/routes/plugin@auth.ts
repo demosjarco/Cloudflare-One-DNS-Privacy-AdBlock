@@ -1,14 +1,25 @@
 import { QwikAuth$ } from '@auth/qwik';
 import { isServer } from '@builder.io/qwik/build';
 import Cloudflare from '~/lib/auth/cloudflare-provider';
-import { ignoreCallbackUrlCookie, invalidCallbackUrlCookie } from '~/lib/auth/callback-url-cookie';
 import { accountToCloudflareTokenSet, refreshCloudflareTokenSet, SESSION_JWT_KEY } from '~/lib/auth/cloudflare-token';
 import { setIssueContext } from '~/lib/tracing';
 
 // Qwik doesn't know `QwikAuth$` is server-only, so without the `isServer` branch its callback and everything it imports end up in the browser's build
 export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ platform, sharedMap, url, cookie }) => {
-	// A cookie Auth.js can't accept would otherwise fail every request from that browser until it expired
-	const badCookie = isServer ? invalidCallbackUrlCookie(cookie, url.origin) : undefined;
+	// Auth.js refuses every request, including the session lookup on each page, with a "server configuration" error while the callback URL cookie isn't an http(s) URL (seen in production with the value wrapped in quotes)
+	const badCookie = isServer
+		? ['__Secure-authjs.callback-url', 'authjs.callback-url'].find((name) => {
+				const value = cookie.get(name)?.value;
+				if (!value) return false;
+
+				// The same test as `assertConfig` in `@auth/core/lib/utils/assert.js`
+				try {
+					return !/^https?:/.test(new URL(value, value.startsWith('/') ? url.origin : undefined).protocol);
+				} catch {
+					return true;
+				}
+			})
+		: undefined;
 	if (badCookie) {
 		console.warn(`Discarding the unusable ${badCookie} cookie`);
 		cookie.set(badCookie, 'deleted', { path: '/', secure: true, maxAge: 0 });
@@ -16,7 +27,8 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 
 	return isServer
 		? {
-				cookies: badCookie ? ignoreCallbackUrlCookie : undefined,
+				// Looking for it under another name means the bad cookie is never read
+				cookies: badCookie ? { callbackUrl: { name: 'authjs.callback-url.replacement' } } : undefined,
 				providers: [
 					Cloudflare({
 						clientId: platform.env.CF_OAUTH_ID,
