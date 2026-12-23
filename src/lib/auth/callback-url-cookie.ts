@@ -1,35 +1,23 @@
+import type { Cookie } from '@builder.io/qwik-city';
+
 const COOKIE_NAMES = ['__Secure-authjs.callback-url', 'authjs.callback-url'];
 
 /**
  * Auth.js refuses every request, including the session lookup on each page, with a "server configuration" error while the callback URL cookie isn't an http(s) URL (seen in production with the value wrapped in quotes).
  * Returns the name of that cookie if the request carries a bad one.
  */
-export function invalidCallbackUrlCookie(cookieHeader: string | null, origin: string) {
-	for (const name of COOKIE_NAMES) {
-		// Like Auth.js, only the first cookie of a name counts
-		const raw = cookieHeader
-			?.split(';')
-			.map((part) => part.trim())
-			.find((part) => part.startsWith(`${name}=`))
-			?.slice(name.length + 1);
-		if (!raw) continue;
-
-		let value = raw;
-		try {
-			value = decodeURIComponent(raw);
-		} catch {
-			// Auth.js keeps the raw value too
-		}
+export function invalidCallbackUrlCookie(cookie: Cookie, origin: string) {
+	return COOKIE_NAMES.find((name) => {
+		const value = cookie.get(name)?.value;
+		if (!value) return false;
 
 		// The same test as `assertConfig` in `@auth/core/lib/utils/assert.js`
 		try {
-			if (/^https?:/.test(new URL(value, value.startsWith('/') ? origin : undefined).protocol)) continue;
+			return !/^https?:/.test(new URL(value, value.startsWith('/') ? origin : undefined).protocol);
 		} catch {
-			// Not a URL at all
+			return true;
 		}
-		return name;
-	}
-	return undefined;
+	});
 }
 
 /**
