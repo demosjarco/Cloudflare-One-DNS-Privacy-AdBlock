@@ -10,7 +10,7 @@
 	"minify": true,
 	"keep_names": false,
 	"upload_source_maps": true,
-	"observability": { "logs": { "enabled": true, "invocation_logs": true, "persist": true }, "issues": { "enabled": true }, "traces": { "enabled": true, "persist": true } },
+	"observability": { "logs": { "enabled": true, "invocation_logs": true, "persist": false }, "issues": { "enabled": true }, "traces": { "enabled": true, "persist": true, "head_sampling_rate": 0.05 } },
 	"limits": { "cpu_ms": 30000, "subrequests": 10000000 },
 	"dependencies_instrumentation": { "enabled": false },
 	"vars": {
