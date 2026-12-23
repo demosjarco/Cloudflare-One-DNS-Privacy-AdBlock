@@ -76,7 +76,7 @@ export default component$(() => {
 					<p class="text-kumo-subtle mb-6 text-center text-sm leading-relaxed">{config.message()}</p>
 
 					{/* Back to login button */}
-					<Link prefetch="js" href="/login" class="bg-kumo-brand ring-kumo-brand hover:bg-kumo-brand-hover focus-visible:ring-kumo-brand flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white shadow-xs ring focus:outline-none focus-visible:ring-2 active:scale-[0.98]">
+					<Link prefetch="js" href="/login/" class="bg-kumo-brand ring-kumo-brand hover:bg-kumo-brand-hover focus-visible:ring-kumo-brand flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white shadow-xs ring focus:outline-none focus-visible:ring-2 active:scale-[0.98]">
 						<LuArrowLeft class="h-4 w-4" />
 						{m.back_to_login()}
 					</Link>

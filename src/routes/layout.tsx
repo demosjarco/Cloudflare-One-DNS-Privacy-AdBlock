@@ -22,7 +22,7 @@ export const onRequest: RequestHandler = ({ sharedMap, redirect, url }) => {
 	// Session
 	const session = sharedMap.get('session') as Session | null;
 	// If there's no session, we can't do any binding checks, so we redirect to sign in immediately. This also avoids running the binding check code for unauthenticated users, which would be a waste of resources.
-	if (!session) throw redirect(307, `/login?callbackUrl=${encodeURIComponent(url.pathname)}`);
+	if (!session) throw redirect(307, `/login/?callbackUrl=${encodeURIComponent(url.pathname)}`);
 };
 
 export function rawTimezone(platform: QwikCityPlatform, locale: Intl.LocalesArgument) {
@@ -244,7 +244,7 @@ export default component$(() => {
 						<Resource value={currentUser} onPending={() => renderUserPanel({})} onRejected={() => renderUserPanel({})} onResolved={renderUserPanel} />
 						<div class="bg-kumo-line -mx-1.5 my-1.5 h-px" />
 						<Form action={signOut}>
-							<input type="hidden" name="redirectTo" value="/login" />
+							<input type="hidden" name="redirectTo" value="/login/" />
 							<button type="submit" onClick$={() => hideDropdown('user-menu')} class="text-kumo-danger hover:bg-kumo-tint flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm">
 								<LuLogOut class="h-4 w-4" />
 								{m.sidebar_sign_out()}
