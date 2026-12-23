@@ -1,13 +1,22 @@
 import { QwikAuth$ } from '@auth/qwik';
 import { isServer } from '@builder.io/qwik/build';
 import Cloudflare from '~/lib/auth/cloudflare-provider';
+import { ignoreCallbackUrlCookie, invalidCallbackUrlCookie } from '~/lib/auth/callback-url-cookie';
 import { accountToCloudflareTokenSet, refreshCloudflareTokenSet, SESSION_JWT_KEY } from '~/lib/auth/cloudflare-token';
 import { setIssueContext } from '~/lib/tracing';
 
 // Qwik doesn't know `QwikAuth$` is server-only, so without the `isServer` branch its callback and everything it imports end up in the browser's build
-export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ platform, sharedMap }) =>
-	isServer
+export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ platform, sharedMap, request, url, cookie }) => {
+	// A cookie Auth.js can't accept would otherwise fail every request from that browser until it expired
+	const badCookie = isServer ? invalidCallbackUrlCookie(request.headers.get('cookie'), url.origin) : undefined;
+	if (badCookie) {
+		console.warn(`Discarding the unusable ${badCookie} cookie`);
+		cookie.set(badCookie, 'deleted', { path: '/', secure: true, maxAge: 0 });
+	}
+
+	return isServer
 		? {
+				cookies: badCookie ? ignoreCallbackUrlCookie : undefined,
 				providers: [
 					Cloudflare({
 						clientId: platform.env.CF_OAUTH_ID,
@@ -61,5 +70,5 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 				},
 				trustHost: true,
 			}
-		: { providers: [] },
-);
+		: { providers: [] };
+});

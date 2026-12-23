@@ -25,6 +25,7 @@
 		"prestart:clean": "npm run clean",
 		"start:clean": "npm run start",
 		"start": "vite --mode ssr --strictPort",
+		"test": "tsx --test",
 		"qwik": "qwik"
 	},
 	"repository": {
