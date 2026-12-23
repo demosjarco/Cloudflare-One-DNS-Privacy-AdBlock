@@ -26,7 +26,8 @@
 	},
 	"previews": {
 		"vars": {
-			"NODE_ENV": "preview"
+			"NODE_ENV": "preview",
+			"CF_OAUTH_ID": "313e2ae257d550c979da3c6d868ab053"
 		}
 	}
 }

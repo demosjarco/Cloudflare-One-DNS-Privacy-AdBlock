@@ -196,24 +196,34 @@ jobs:
       - wait: lint
       - run: echo "wrangler_version=$(npm ls wrangler --depth=0 --json | jq -r '.dependencies.wrangler.version')" >> "$GITHUB_OUTPUT"
         id: npm_wrangler_version
+      # wrangler-action's `secrets` input runs `wrangler secret bulk`, which writes to the production Worker and never reaches the preview. `wrangler preview` takes them as a file instead.
+      # Must list the same secrets as publish.yml. An unset GitHub secret is an empty string here, so fail instead of deploying a preview that can't sign anyone in.
+      - name: Write preview secrets
+        run: |
+          set -euo pipefail
+          umask 077
+          jq -n '{AUTH_SECRET: env.AUTH_SECRET, CF_OAUTH_SECRET: env.CF_OAUTH_SECRET} | with_entries(if .value == "" then error("\(.key) is not set in this run'"'"'s GitHub secrets") else . end)' > "$SECRETS_FILE"
+        env:
+          SECRETS_FILE: ${{ runner.temp }}/preview-secrets.json
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          CF_OAUTH_SECRET: ${{ secrets.CF_OAUTH_SECRET }}
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         id: wrangler
         with:
           wranglerVersion: ${{ steps.npm_wrangler_version.outputs.wrangler_version }}
           apiToken: ${{ secrets.WORKER_DEPLOY_CF_API_TOKEN }}
           accountId: ${{ secrets.CF_ACCOUNT_ID }}
-          command: preview --name ${{ needs.gatekeeper.outputs.preview_name }} --json
+          command: preview --name ${{ needs.gatekeeper.outputs.preview_name }} --secrets-file ${{ runner.temp }}/preview-secrets.json --json
           # Must stay in sync with publish.yml
-          # TODO: `--var` support for the beta `wrangler preview` command is unconfirmed (its documented flags were just --name/--json) - if this step starts failing, this is the first thing to suspect; preview-specific var overrides may need to go in the "previews" block of wrangler.jsonc instead, per Cloudflare's recipe docs.
           vars: |
             GIT_HASH
-          secrets: |
-            AUTH_SECRET
-            CF_OAUTH_SECRET
         env:
           GIT_HASH: ${{ github.sha }}
-          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
-          CF_OAUTH_SECRET: ${{ secrets.CF_OAUTH_SECRET }}
+      - name: Remove preview secrets
+        if: always()
+        run: rm -f "$SECRETS_FILE"
+        env:
+          SECRETS_FILE: ${{ runner.temp }}/preview-secrets.json
       - id: comment
         env:
           COMMAND_OUTPUT: ${{ steps.wrangler.outputs.command-output }}
