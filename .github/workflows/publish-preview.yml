@@ -214,11 +214,6 @@ jobs:
           apiToken: ${{ secrets.WORKER_DEPLOY_CF_API_TOKEN }}
           accountId: ${{ secrets.CF_ACCOUNT_ID }}
           command: preview --name ${{ needs.gatekeeper.outputs.preview_name }} --secrets-file ${{ runner.temp }}/preview-secrets.json --json
-          # Must stay in sync with publish.yml
-          vars: |
-            GIT_HASH
-        env:
-          GIT_HASH: ${{ github.sha }}
       - name: Remove preview secrets
         if: always()
         run: rm -f "$SECRETS_FILE"
