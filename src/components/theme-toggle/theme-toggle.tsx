@@ -8,7 +8,7 @@ import { THEME_COOKIE_NAME, type themePreferenceSchema } from './theme-shared';
 // @ts-ignore this gets generated automatically later in the build process
 import * as m from '~/paraglide/messages';
 
-/** Resolves `data-mode` from a preference, computing OS preference for "system". "system" is the default with no cookie at all (see `parseThemePreferenceFromCookieHeader`), so there's nothing worth persisting for it - delete the cookie instead of writing "system" into it. */
+/** Resolves `data-mode` from a preference, computing OS preference for "system". "system" is the default with no cookie at all, so there's nothing worth persisting for it - delete the cookie instead of writing "system" into it. */
 const applyThemePreference = $((preference: zm.infer<typeof themePreferenceSchema>) => {
 	const root = document.documentElement;
 	root.dataset['themePreference'] = preference;
