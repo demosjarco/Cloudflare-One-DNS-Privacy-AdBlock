@@ -72,6 +72,7 @@ updates:
           - '@demosjarco/prettier-config'
           - 'eslint'
           - 'eslint-plugin-*'
+          - 'eslint-config-*'
           - '@eslint/*'
           - 'typescript-eslint'
         exclude-patterns:
