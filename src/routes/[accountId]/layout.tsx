@@ -6,7 +6,7 @@ import { getCloudflareAccessToken } from '~/lib/auth/cloudflare-token';
 import { isZeroTrustUninitialized } from '~/lib/gateway/list-sync';
 import { findManagedRules, setManagedRuleListMembership, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { setIssueContext } from '~/lib/tracing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken } from '~/routes/layout';
@@ -50,7 +50,7 @@ export const useToggleListPolicy = routeAction$(
 		if (!apiToken) return event.fail(401, { error: 'no-token' });
 
 		try {
-			const result = await setManagedRuleListMembership(apiToken, event.params['accountId']!, data.kind, data.listIds, data.included, (event.platform.request ?? event.request).signal);
+			const result = await ServerTiming.wrap(event, 'rule-write', () => setManagedRuleListMembership(apiToken, event.params['accountId']!, data.kind, data.listIds, data.included, (event.platform.request ?? event.request).signal));
 			if (!result.ok) return event.fail(result.error === 'multiple-matches' ? 409 : 502, { error: result.error });
 			return { ok: true as const };
 		} catch (err) {

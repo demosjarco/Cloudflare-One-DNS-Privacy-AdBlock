@@ -1,9 +1,10 @@
+import { customFetch } from '@auth/core';
 import { QwikAuth$ } from '@auth/qwik';
 import type { RequestHandler } from '@builder.io/qwik-city';
 import { isServer } from '@builder.io/qwik/build';
 import Cloudflare from '~/lib/auth/cloudflare-provider';
 import { accountToCloudflareTokenSet, refreshCloudflareTokenSet, SESSION_JWT_KEY } from '~/lib/auth/cloudflare-token';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { setIssueContext } from '~/lib/tracing';
 
 // Qwik doesn't know `QwikAuth$` is server-only, so without the `isServer` branch its callback and everything it imports end up in the browser's build
@@ -32,10 +33,14 @@ const auth = QwikAuth$(({ platform, sharedMap, url, cookie }) => {
 				// Looking for it under another name means the bad cookie is never read
 				cookies: badCookie ? { callbackUrl: { name: 'authjs.callback-url.replacement' } } : undefined,
 				providers: [
-					Cloudflare({
-						clientId: platform.env.CF_OAUTH_ID,
-						clientSecret: platform.env.CF_OAUTH_SECRET,
-					}),
+					{
+						...Cloudflare({
+							clientId: platform.env.CF_OAUTH_ID,
+							clientSecret: platform.env.CF_OAUTH_SECRET,
+						}),
+						// Signing in calls Cloudflare's OAuth server, and each call is timed under the last part of its path
+						[customFetch]: (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => ServerTiming.wrap(sharedMap, `oauth-${new URL(input instanceof Request ? input.url : input).pathname.split('/').pop()}`, () => fetch(input, init)),
+					},
 				],
 				callbacks: {
 					async jwt({ token, account }) {
@@ -90,4 +95,9 @@ const auth = QwikAuth$(({ platform, sharedMap, url, cookie }) => {
 
 export const { useSession, useSignIn, useSignOut } = auth;
 
-export const onRequest: RequestHandler = (event) => ServerTiming.wrap(event, 'auth', () => auth.onRequest(event));
+export const onRequest: RequestHandler = async (event) => {
+	// Not `wrap`: on `/auth/*` the response is sent from inside, and only a started timer is still counted then
+	ServerTiming.start(event, 'auth');
+	await auth.onRequest(event);
+	ServerTiming.stop(event, 'auth');
+};

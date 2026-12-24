@@ -11,7 +11,7 @@ import { formatDateTime } from '~/lib/format-date';
 import { classifySyncError, deleteListGroup, effectiveMaxLists, syncListGroup } from '~/lib/gateway/list-sync';
 import { findGroupByListId, findManagedLists, isValidEntryLimit, MAX_LISTS_PER_ACCOUNT, SUGGESTED_ENTRY_LIMITS, type ManagedListGroup } from '~/lib/gateway/lists';
 import { ruleIncludesAllLists } from '~/lib/gateway/rules';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
 import { useManagedRules, useToggleListPolicy } from '../../layout';
@@ -62,7 +62,7 @@ export const useRefreshList = routeAction$(
 		const accountId = event.params['accountId']!;
 		const signal = (event.platform.request ?? event.request).signal;
 
-		const lookup = await findManagedLists(apiToken, accountId, signal);
+		const lookup = await ServerTiming.wrap(event, 'lists', () => findManagedLists(apiToken, accountId, signal));
 		if (lookup.failed) return event.fail(502, { error: 'lookup-failed' });
 		const group = findGroupByListId(lookup, event.params['listId']!);
 		if (!group?.meta) return event.fail(404, { error: 'not-found' });
@@ -92,13 +92,13 @@ export const useDeleteList = routeAction$(async (_data, event) => {
 	const accountId = event.params['accountId']!;
 	const signal = (event.platform.request ?? event.request).signal;
 
-	const lookup = await findManagedLists(apiToken, accountId, signal);
+	const lookup = await ServerTiming.wrap(event, 'lists', () => findManagedLists(apiToken, accountId, signal));
 	if (lookup.failed) return event.fail(502, { error: 'lookup-failed' });
 	const group = findGroupByListId(lookup, event.params['listId']!);
 	if (!group) return event.fail(404, { error: 'not-found' });
 
 	try {
-		await deleteListGroup(apiToken, accountId, group.chunks, signal);
+		await ServerTiming.wrap(event, 'list-delete', () => deleteListGroup(apiToken, accountId, group.chunks, signal));
 	} catch (err) {
 		const classified = classifySyncError(err);
 		return event.fail(classified.status, { error: classified.error, message: classified.message });

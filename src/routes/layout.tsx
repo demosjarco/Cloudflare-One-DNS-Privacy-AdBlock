@@ -11,7 +11,7 @@ import { THEME_COOKIE_NAME, themePreferenceSchema } from '~/components/theme-tog
 import { ThemeToggle } from '~/components/theme-toggle/theme-toggle';
 import { readSessionToken } from '~/lib/auth/cloudflare-token';
 import { readVerifiedAccounts, writeVerifiedAccounts, type VerifiedAccount } from '~/lib/auth/verified-memberships-cache';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { setIssueContext } from '~/lib/tracing';
 import { useSignOut } from '~/routes/plugin@auth';
 
@@ -124,13 +124,13 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
  * Also the only place the real Cloudflare user id is known, so it tags Workers Issues' `user.id` here - and only on success, never with the `sub` fallback.
  */
 // eslint-disable-next-line qwik/loader-location
-const useCurrentUser = routeLoader$(({ resolveValue, platform, request }) => async () => {
+const useCurrentUser = routeLoader$(({ resolveValue, platform, request, sharedMap }) => async () => {
 	const token = await resolveValue(useAuthToken);
 
 	if (token?.cloudflare?.accessToken) {
 		try {
 			const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseUser] });
-			const me = await client.user.get({ signal: (platform.request ?? request).signal });
+			const me = await ServerTiming.wrap(sharedMap, 'user', () => client.user.get({ signal: (platform.request ?? request).signal }));
 			setIssueContext(platform, { userId: me.id });
 
 			return { email: me.email, name: [me.first_name, me.last_name].filter(Boolean).join(' ') || undefined } as const;

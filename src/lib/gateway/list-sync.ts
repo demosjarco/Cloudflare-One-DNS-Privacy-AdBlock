@@ -5,7 +5,7 @@ import { chunkNameFrom, createManagedList, deleteManagedList, managedListNameFor
 import type { PolicyKind } from '~/lib/gateway/policy-expression';
 import { findManagedRules, ruleIncludesAnyList, setManagedRuleListMembership } from '~/lib/gateway/rules';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 
 export type ListSyncErrorCode = 'fetch-http' | 'fetch-network' | 'fetch-empty' | 'fetch-too-large' | 'cloudflare' | typeof ZERO_TRUST_UNINITIALIZED | 'lookup-failed' | 'multiple-matches';
 
@@ -51,7 +51,7 @@ async function fetchBlocklist(event: RequestEventBase, url: string, overflow: Ov
 	const details = [[type(), release()].filter((part) => part.trim().length > 0).join(' '), machine()].filter((part) => part.trim().length > 0).join('; ');
 	const userAgent = [`cfodpa/${event.platform.env.CF_VERSION_METADATA.tag.substring(0, 7) || 'local'}`, details.length > 0 ? `(${details})` : undefined, `Workers/${compatibility_date}`, '(+https://github.com/demosjarco/Cloudflare-One-DNS-Privacy-AdBlock)'].filter(Boolean).join(' ');
 
-	return fetchPiholeBlocklist(url, { userAgent, limit: capacity, overflow, signal });
+	return fetchPiholeBlocklist(url, { userAgent, limit: capacity, overflow, signal, timing: event });
 }
 
 /** How many Cloudflare lists a group may occupy right now: its own slots are reusable, the rest of the account's free slots are up for grabs, and the user's `maxLists` caps both. */
@@ -95,21 +95,21 @@ export async function syncListGroup(event: RequestEventBase, apiToken: string, a
 	if (allowedLists < 1) throw new Error('No list slots available on this account');
 
 	// The one place a whole source is in memory: the fetcher's dedup set becomes this array, each chunk below is a short-lived slice of it, and all of it is garbage once the request returns - nothing is cached anywhere.
-	const fetched = await ServerTiming.wrap(event, 'source', () => fetchBlocklist(event, url, overflow, limit * allowedLists, signal));
+	const fetched = await fetchBlocklist(event, url, overflow, limit * allowedLists, signal);
 	const parts = Math.ceil(fetched.domains.length / limit);
 	const existingIds = existing.map((chunk) => chunk.id);
 
 	// Read before any write so a group whose surplus chunk was the only one still referenced (an earlier interrupted sync) is still recognised as "on".
-	const lookups = await findManagedRules(apiToken, accountId, signal);
+	const lookups = await ServerTiming.wrap(event, 'rules', () => findManagedRules(apiToken, accountId, signal));
 	const wiredKinds = POLICY_KINDS.filter((kind) => !lookups[kind].failed && !lookups[kind].multipleMatches && ruleIncludesAnyList(lookups[kind], kind, existingIds));
 
 	const surplus = existing.slice(parts);
 	if (surplus.length > 0) {
 		const surplusIds = surplus.map((chunk) => chunk.id);
-		for (const kind of POLICY_KINDS) await ruleWrites(() => setGroupMembership(apiToken, accountId, kind, surplusIds, false, signal));
-		for (const chunk of surplus) await deleteManagedList(apiToken, accountId, chunk.id, signal);
+		for (const kind of POLICY_KINDS) await ruleWrites(() => ServerTiming.wrap(event, 'rule-write', () => setGroupMembership(apiToken, accountId, kind, surplusIds, false, signal)));
+		for (const chunk of surplus) await ServerTiming.wrap(event, 'list-delete', () => deleteManagedList(apiToken, accountId, chunk.id, signal));
 		// A sync in another request (periodic refresh of a different source, another tab) that read the rule before the removal above and wrote after it has just put the deleted ids back - and a rule pointing at lists that no longer exist is the one state a later sync can't heal, since every write from here on only ever adds this group's live chunks. A second pass is a no-op read when nothing raced; it's only ever a write when something did.
-		for (const kind of POLICY_KINDS) await ruleWrites(() => setGroupMembership(apiToken, accountId, kind, surplusIds, false, signal));
+		for (const kind of POLICY_KINDS) await ruleWrites(() => ServerTiming.wrap(event, 'rule-write', () => setGroupMembership(apiToken, accountId, kind, surplusIds, false, signal)));
 	}
 
 	const baseMeta = { v: 2 as const, url, fetchedAt: new Date().toISOString(), overflow, limit, maxLists, sourceCount: fetched.sourceCount, parts };
@@ -134,7 +134,7 @@ export async function syncListGroup(event: RequestEventBase, apiToken: string, a
 		}
 	});
 
-	for (const kind of wiredKinds) await ruleWrites(() => setGroupMembership(apiToken, accountId, kind, chunkIds, true, signal));
+	for (const kind of wiredKinds) await ruleWrites(() => ServerTiming.wrap(event, 'rule-write', () => setGroupMembership(apiToken, accountId, kind, chunkIds, true, signal)));
 
 	return { primaryId: chunkIds[0]!, parts, count: fetched.domains.length, sourceCount: fetched.sourceCount };
 }

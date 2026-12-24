@@ -2,7 +2,7 @@ import type { RequestHandler } from '@builder.io/qwik-city';
 import { getCloudflareAccessToken } from '~/lib/auth/cloudflare-token';
 import { classifySyncError, syncListGroup } from '~/lib/gateway/list-sync';
 import { findGroupByListId, findManagedLists } from '~/lib/gateway/lists';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 
 /**
  * Re-syncs one source from the settings stored on its list - the same sync the detail page's "Refresh" runs, minus the form. Called once per source, concurrently, by both the service worker's periodic refresh (`routes/service-worker.ts`) and the lists page's "Refresh all" (`routes/[accountId]/index.tsx`): one request per source gives each its own Worker CPU budget (30s in wrangler.json, previously shared by every source of a "refresh all") and, for the service worker, its own 3-minute `periodicsync` window. A plain endpoint rather than a `routeAction$` because an action is addressed by a build-time hash in `?qaction=`, which a service worker can't know.

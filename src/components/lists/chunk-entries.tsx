@@ -3,7 +3,7 @@ import { server$ } from '@builder.io/qwik-city';
 import * as zm from 'zod/mini';
 import { getCloudflareAccessToken } from '~/lib/auth/cloudflare-token';
 import { LIST_ITEMS_PER_PAGE, listManagedListItemsPage, type ManagedList } from '~/lib/gateway/lists';
-import { ServerTiming } from '~/lib/server-timing';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore this gets generated automatically later in the build process
