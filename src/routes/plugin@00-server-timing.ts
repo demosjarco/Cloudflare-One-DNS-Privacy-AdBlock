@@ -13,6 +13,14 @@ interface Timer {
 	start: number;
 }
 
+/** Calls reported as one metric, and how long at least one of them was running */
+interface Merged {
+	name: string;
+	running: number;
+	since: number;
+	duration: number;
+}
+
 /**
  * Collects a request's `Server-Timing` metrics, like `hono/timing` does. `onRequest` below attaches it to every request.
  * `sharedMap` is a plain `Map` that Qwik City makes for each request, not async local storage, so it (or its event) has to be handed to every call.
@@ -30,6 +38,7 @@ export class ServerTiming {
 
 	private readonly timers = new Map<string, Timer>();
 	private readonly metrics: Metric[] = [];
+	private readonly merged = new Map<string, Merged>();
 	private sent = false;
 
 	private constructor(private readonly sharedMap: SharedMap) {
@@ -60,6 +69,9 @@ export class ServerTiming {
 	private send(headers: Headers) {
 		if (this.sent) return;
 
+		const now = performance.now();
+		for (const { name, running, since, duration } of this.merged.values()) ServerTiming.set(this.sharedMap, name, running > 0 ? duration + (now - since) : duration);
+		// After the merged ones, so that the total stays last
 		for (const { name } of [...this.timers.values()]) ServerTiming.stop(this.sharedMap, name);
 
 		// The dev server would replace this header with its own version of the same list
@@ -112,6 +124,23 @@ export class ServerTiming {
 			return await work();
 		} finally {
 			ServerTiming.set(source, name, performance.now() - start, description);
+		}
+	}
+
+	/** Like `wrap`, but every call under this name adds up to a single metric. Time where several overlap is counted once, and calls still running when the headers are sent count up to then */
+	public static async wrapMerged<T>(source: TimingSource, name: string, work: () => T | Promise<T>): Promise<T> {
+		const timing = ServerTiming.from(source);
+		if (!timing) return work();
+
+		const key = name.toLowerCase();
+		const merged = timing.merged.get(key) ?? { name, running: 0, since: 0, duration: 0 };
+		timing.merged.set(key, merged);
+
+		if (merged.running++ === 0) merged.since = performance.now();
+		try {
+			return await work();
+		} finally {
+			if (--merged.running === 0) merged.duration += performance.now() - merged.since;
 		}
 	}
 

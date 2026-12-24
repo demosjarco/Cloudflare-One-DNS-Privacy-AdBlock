@@ -74,7 +74,7 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 	let candidates: Membership[];
 	try {
 		const client = createClient({ apiToken: accessToken, resources: [BaseMemberships] });
-		candidates = await ServerTiming.wrap(sharedMap, 'memberships', () =>
+		candidates = await ServerTiming.wrapMerged(sharedMap, 'cf', () =>
 			Array.fromAsync(
 				client.memberships.list(
 					{
@@ -92,7 +92,7 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 		throw err;
 	}
 
-	const probes = await ServerTiming.wrap(sharedMap, 'account-access', () => {
+	const probes = await ServerTiming.wrapMerged(sharedMap, 'cf', () => {
 		const client = createClient({
 			apiToken: accessToken,
 			resources: [BaseConfigurations],
@@ -130,7 +130,7 @@ const useCurrentUser = routeLoader$(({ resolveValue, platform, request, sharedMa
 	if (token?.cloudflare?.accessToken) {
 		try {
 			const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseUser] });
-			const me = await ServerTiming.wrap(sharedMap, 'user', () => client.user.get({ signal: (platform.request ?? request).signal }));
+			const me = await ServerTiming.wrapMerged(sharedMap, 'cf', () => client.user.get({ signal: (platform.request ?? request).signal }));
 			setIssueContext(platform, { userId: me.id });
 
 			return { email: me.email, name: [me.first_name, me.last_name].filter(Boolean).join(' ') || undefined } as const;

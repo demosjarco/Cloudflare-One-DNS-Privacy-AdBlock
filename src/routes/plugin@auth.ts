@@ -37,8 +37,8 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 							clientId: platform.env.CF_OAUTH_ID,
 							clientSecret: platform.env.CF_OAUTH_SECRET,
 						}),
-						// Signing in calls Cloudflare's OAuth server, and each call is timed under the last part of its path
-						[customFetch]: (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => ServerTiming.wrap(sharedMap, `oauth-${new URL(input instanceof Request ? input.url : input).pathname.split('/').pop()}`, () => fetch(input, init)),
+						// Signing in calls Cloudflare's OAuth server
+						[customFetch]: (...args: Parameters<typeof fetch>) => ServerTiming.wrapMerged(sharedMap, 'cf', () => fetch(...args)),
 					},
 				],
 				callbacks: {
@@ -58,7 +58,7 @@ export const { onRequest, useSession, useSignIn, useSignOut } = QwikAuth$(({ pla
 						// Subsequent requests: refresh proactively once we're within 60s of expiry.
 						if (token.cloudflare && token.cloudflare.expiresAt - 60 < Math.floor(Date.now() / 1000)) {
 							const current = token.cloudflare;
-							const refreshed = await ServerTiming.wrap(sharedMap, 'token-refresh', () => refreshCloudflareTokenSet(current, platform.env.CF_OAUTH_ID, platform.env.CF_OAUTH_SECRET));
+							const refreshed = await ServerTiming.wrapMerged(sharedMap, 'cf', () => refreshCloudflareTokenSet(current, platform.env.CF_OAUTH_ID, platform.env.CF_OAUTH_SECRET));
 							// Refresh failed (e.g. revoked/expired refresh token) - drop the dead token set rather than keep serving a stale one.
 							token.cloudflare = refreshed;
 						}
