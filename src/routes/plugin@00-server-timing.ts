@@ -32,9 +32,8 @@ interface Merged {
  */
 export class ServerTiming {
 	private static readonly KEY = 'serverTiming';
-	/** Where Qwik City's dev server keeps its own measurements. In dev it writes a page's header from here itself, without `getWritableStream()`, so sharing its list is what gets these metrics (though not the total) on there */
+	/** Where Qwik City's dev server keeps its own measurements. In dev it writes a page's header from here itself, without `getWritableStream()`, so sharing its list is what gets these metrics on there */
 	private static readonly QWIK_KEY = '@serverTiming';
-	private static readonly TOTAL = 'total';
 
 	private readonly timers = new Map<string, Timer>();
 	private readonly metrics: Metric[] = [];
@@ -48,13 +47,12 @@ export class ServerTiming {
 
 	// Request lifecycle
 
-	/** Starts the total, and adds the header once the response's headers are about to be sent */
+	/** Adds the header once the response's headers are about to be sent. There's no total, as Cloudflare's own `cfWorker` metric covers that */
 	public static attach(event: RequestEvent) {
 		// A rewrite runs the plugins again for the same request
 		if (event.sharedMap.has(ServerTiming.KEY)) return;
 
 		const timing = new ServerTiming(event.sharedMap);
-		ServerTiming.start(event, ServerTiming.TOTAL, 'Until headers sent');
 
 		// Hono adds the header after `next()`, but by then Qwik City has sent them. Everything it sends (pages, JSON, redirects, errors) goes through this function, and the first call is what sends the headers
 		const getWritableStream = event.getWritableStream;
@@ -69,14 +67,15 @@ export class ServerTiming {
 	private send(headers: Headers) {
 		if (this.sent) return;
 
+		for (const { name } of [...this.timers.values()]) ServerTiming.stop(this.sharedMap, name);
 		const now = performance.now();
 		for (const { name, running, since, duration } of this.merged.values()) ServerTiming.set(this.sharedMap, name, running > 0 ? duration + (now - since) : duration);
-		// After the merged ones, so that the total stays last
-		for (const { name } of [...this.timers.values()]) ServerTiming.stop(this.sharedMap, name);
 
 		// The dev server would replace this header with its own version of the same list
 		this.sharedMap.delete(ServerTiming.QWIK_KEY);
 		this.sent = true;
+		// Nothing was timed, as on a page that calls nobody
+		if (this.metrics.length === 0) return;
 		headers.append('Server-Timing', this.metrics.map(([name, duration]) => (duration === undefined ? name : `${name};dur=${duration.toFixed(1)}`)).join(', '));
 	}
 
