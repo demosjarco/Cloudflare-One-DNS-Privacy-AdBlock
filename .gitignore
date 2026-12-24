@@ -154,3 +154,6 @@ tmp
 functions/**/*.js
 .wrangler
 .dev.vars
+
+# Compiler cache and downloaded plugins from inlang/Paraglide builds
+project.inlang/cache/
