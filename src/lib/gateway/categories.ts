@@ -10,7 +10,8 @@ import { createClient } from 'cloudflare/tree-shakable';
  */
 export const MANAGED_CATEGORY_GROUPS = {
 	privacy: ['Ads', 'Trackers/Analytics', 'Deceptive Ads'],
-	security: ['Malware', 'Phishing', 'Command and Control & Botnet', 'Spam'],
+	// Alphabetical (case-insensitive) - this is also the render order of the toggles.
+	security: ['Brand Embedding', 'Command and Control & Botnet', 'Compromised Domain', 'Cryptomining', 'DGA Domains', 'DNS Tunneling', 'Malware', 'Phishing', 'Private IP Address', 'Scam', 'Spam', 'Spyware'],
 } as const;
 
 export type ManagedCategoryGroup = keyof typeof MANAGED_CATEGORY_GROUPS;
