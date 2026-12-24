@@ -18,7 +18,7 @@ interface Timer {
  * `sharedMap` is a plain `Map` that Qwik City makes for each request, not async local storage, so it (or its event) has to be handed to every call.
  *
  * Only what finishes before the headers are sent can be reported: loaders, actions and `server$` functions, but not the page's render nor a deferred loader, which run while the body streams. Later calls do nothing.
- * On Workers the clock only moves on I/O, so work that's purely CPU shows up as 0.
+ * On Workers the clock only moves on I/O, so only time work that does some: anything purely CPU shows up as 0.
  * @link https://hono.dev/docs/middleware/builtin/timing
  * @link https://developers.cloudflare.com/workers/runtime-apis/performance/
  */
@@ -131,5 +131,5 @@ export class ServerTiming {
 	}
 }
 
-/** Plugins run in the order of their file names, and `00` puts this before `plugin@auth.ts` so the total includes it */
+/** Plugins run in the order of their file names, and `00` puts this before `plugin@auth.ts`, whose calls to Cloudflare are timed */
 export const onRequest: RequestHandler = (event) => ServerTiming.attach(event);
