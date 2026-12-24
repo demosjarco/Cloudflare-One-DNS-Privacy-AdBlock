@@ -9,6 +9,7 @@
  *
  * Cloudflare Gateway hostname lists don't support wildcards (@link https://developers.cloudflare.com/cloudflare-one/reusable-components/lists/), which matches Pi-hole's exact-match semantics here - Gateway's `dns.domains`/`http.request.domains` selectors already match a listed domain and all of its subdomains.
  */
+import { ServerTiming, type TimingSource } from '~/routes/plugin@00-server-timing';
 
 export const OVERFLOW_STRATEGIES = ['first', 'last', 'sortedFirst', 'sortedLast', 'random'] as const;
 export type OverflowStrategy = (typeof OVERFLOW_STRATEGIES)[number];
@@ -110,6 +111,7 @@ export interface FetchBlocklistOptions {
 	limit: number;
 	overflow: OverflowStrategy;
 	signal: AbortSignal;
+	timing: TimingSource;
 }
 
 /**
@@ -117,31 +119,42 @@ export interface FetchBlocklistOptions {
  *
  * In production, `global_fetch_strictly_public` (wrangler.json) makes the runtime refuse private/internal destinations outright. Local `vite` dev has no such guard - acceptable for a dev-only loopback.
  */
-export async function fetchPiholeBlocklist(url: string, { userAgent, limit, overflow, signal }: FetchBlocklistOptions): Promise<FetchedBlocklist> {
+export async function fetchPiholeBlocklist(url: string, { userAgent, limit, overflow, signal, timing }: FetchBlocklistOptions): Promise<FetchedBlocklist> {
 	let response: Response;
 	try {
-		response = await fetch(url, {
-			headers: { 'user-agent': userAgent, accept: 'text/plain, */*;q=0.5' },
-			redirect: 'follow',
-			signal,
-		});
+		response = await ServerTiming.wrap(timing, 'source-response', () =>
+			fetch(url, {
+				headers: { 'user-agent': userAgent, accept: 'text/plain, */*;q=0.5' },
+				redirect: 'follow',
+				signal,
+			}),
+		);
 	} catch (err) {
 		throw new BlocklistFetchError('network', err instanceof Error ? err.message : String(err));
 	}
 
-	if (!response.ok || !response.body) throw new BlocklistFetchError('http', `Blocklist responded with HTTP ${response.status}`);
+	const { body } = response;
+	if (!response.ok || !body) throw new BlocklistFetchError('http', `Blocklist responded with HTTP ${response.status}`);
 
 	const unique = new Set<string>();
 	let title: string | undefined;
 	let lineNumber = 0;
-	for await (const line of decodedLines(response.body)) {
-		if (title === undefined && lineNumber++ < TITLE_SCAN_LINES) title = TITLE_PATTERN.exec(line)?.[1];
+	// The body is parsed while it downloads, so the two can't be timed apart
+	await ServerTiming.wrap(
+		timing,
+		'source-download',
+		async () => {
+			for await (const line of decodedLines(body)) {
+				if (title === undefined && lineNumber++ < TITLE_SCAN_LINES) title = TITLE_PATTERN.exec(line)?.[1];
 
-		for (const candidate of hostnamesOnLine(line)) {
-			const hostname = normalizeHostname(candidate);
-			if (hostname) unique.add(hostname);
-		}
-	}
+				for (const candidate of hostnamesOnLine(line)) {
+					const hostname = normalizeHostname(candidate);
+					if (hostname) unique.add(hostname);
+				}
+			}
+		},
+		'Includes parsing',
+	);
 
 	if (unique.size === 0) throw new BlocklistFetchError('empty', 'No valid hostnames found in the blocklist');
 

@@ -18,6 +18,7 @@ import { listDnsLocations } from '~/lib/gateway/locations';
 import { buildTraffic, parseTraffic, type PolicyKind } from '~/lib/gateway/policy-expression';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
 import { listRefreshPath, type PeriodicRefreshTarget } from '~/lib/periodic-refresh';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { createManagedRule, deleteManagedRule, findManagedRule, ruleIncludesAllLists, ruleIncludesAnyList, updateManagedRuleFull, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
@@ -39,27 +40,30 @@ export const head: DocumentHead = () => ({
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useManagedCategories = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useManagedCategories = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { categories: [], failed: true };
 
-	return resolveManagedCategories(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'categories', () => resolveManagedCategories(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useDnsLocations = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useDnsLocations = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { locations: [], failed: true };
 
-	return listDnsLocations(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'locations', () => listDnsLocations(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 // eslint-disable-next-line qwik/loader-location
-const useManagedLists = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+const useManagedLists = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { lists: [], groups: [], totalLists: 0, failed: true };
 
-	return findManagedLists(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'lists', () => findManagedLists(accessToken, params['accountId']!, (platform.request ?? request).signal));
 });
 
 /**
@@ -76,16 +80,17 @@ export const useUpdatePolicy = routeAction$(
 		const accountId = event.params['accountId']!;
 		const signal = (event.platform.request ?? event.request).signal;
 
-		const lookup = await findManagedRule(apiToken, accountId, data.kind, signal);
+		const lookup = await ServerTiming.wrap(event, 'rule-lookup', () => findManagedRule(apiToken, accountId, data.kind, signal));
 		if (lookup.failed) return event.fail(502, { error: 'lookup-failed' });
 		if (lookup.multipleMatches) return event.fail(409, { error: 'multiple-matches' });
 
 		const desired = data.state ?? data.currentState;
 
 		if (desired === 'deleted') {
-			if (lookup.rule?.id) {
+			const ruleId = lookup.rule?.id;
+			if (ruleId) {
 				try {
-					await deleteManagedRule(apiToken, accountId, lookup.rule.id, signal);
+					await ServerTiming.wrap(event, 'rule-write', () => deleteManagedRule(apiToken, accountId, ruleId, signal));
 				} catch (err) {
 					const classified = classifySyncError(err);
 					return event.fail(classified.status, { error: classified.error, message: classified.message });
@@ -97,7 +102,7 @@ export const useUpdatePolicy = routeAction$(
 		let { categoryIds, securityCategoryIds } = data;
 		// A deleted policy renders every toggle off, so an Enabled/Disabled click straight from that state arrives with nothing selected - create it with every managed category instead, keeping that first click a one-step, non-empty rule. A category toggled on while deleted (no `state` submitter) creates with just that selection.
 		if (!lookup.rule && data.state && categoryIds.length === 0 && securityCategoryIds.length === 0) {
-			const managed = await resolveManagedCategories(apiToken, accountId, signal);
+			const managed = await ServerTiming.wrap(event, 'categories', () => resolveManagedCategories(apiToken, accountId, signal));
 			if (managed.failed) return event.fail(502, { error: 'lookup-failed' });
 			categoryIds = managed.categories.filter((category) => category.group === 'privacy').map((category) => category.id);
 			securityCategoryIds = managed.categories.filter((category) => category.group === 'security').map((category) => category.id);
@@ -115,8 +120,8 @@ export const useUpdatePolicy = routeAction$(
 
 		const enabled = desired === 'enabled';
 		try {
-			if (lookup.rule) await updateManagedRuleFull(apiToken, accountId, lookup.rule, { enabled, traffic }, signal);
-			else await createManagedRule(apiToken, accountId, data.kind, { enabled, traffic }, signal);
+			const { rule } = lookup;
+			await ServerTiming.wrap(event, 'rule-write', () => (rule ? updateManagedRuleFull(apiToken, accountId, rule, { enabled, traffic }, signal) : createManagedRule(apiToken, accountId, data.kind, { enabled, traffic }, signal)));
 		} catch (err) {
 			// Same Cloudflare-error mapping as the list actions - most visibly a never-onboarded Zero Trust account, which only fails here, on the first write.
 			const classified = classifySyncError(err);
@@ -153,7 +158,7 @@ export const useCreateList = routeAction$(
 		const accountId = event.params['accountId']!;
 		const signal = (event.platform.request ?? event.request).signal;
 
-		const existing = await findManagedLists(apiToken, accountId, signal);
+		const existing = await ServerTiming.wrap(event, 'lists', () => findManagedLists(apiToken, accountId, signal));
 		if (existing.failed) return event.fail(502, { error: 'lookup-failed' });
 		if (existing.totalLists >= MAX_LISTS_PER_ACCOUNT) return event.fail(409, { error: 'quota' });
 

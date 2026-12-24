@@ -11,6 +11,7 @@ import { formatDateTime } from '~/lib/format-date';
 import { classifySyncError, deleteListGroup, effectiveMaxLists, syncListGroup } from '~/lib/gateway/list-sync';
 import { findGroupByListId, findManagedLists, isValidEntryLimit, MAX_LISTS_PER_ACCOUNT, SUGGESTED_ENTRY_LIMITS, type ManagedListGroup } from '~/lib/gateway/lists';
 import { ruleIncludesAllLists } from '~/lib/gateway/rules';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken, useLocale, useTimezone } from '~/routes/layout';
 import { useManagedRules, useToggleListPolicy } from '../../layout';
@@ -43,11 +44,12 @@ interface ListDetail {
  * The route's id can be any chunk of a source, so the group is resolved from the account's full list read rather than `GET /lists/{id}` - a list that isn't this app's is `undefined` exactly like a missing one. No entries are loaded here: each page section below fetches its own 1,000 when expanded (see `chunk-entries.tsx`), so opening a source spread over fifteen lists costs one request, not ninety.
  */
 // eslint-disable-next-line qwik/loader-location
-const useManagedListDetail = routeLoader$(async ({ resolveValue, params, platform, request }): Promise<ListDetail> => {
+const useManagedListDetail = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }): Promise<ListDetail> => {
 	const token = await resolveValue(useAuthToken);
 	if (!token?.cloudflare?.accessToken) return { group: undefined, totalLists: 0, failed: true };
 
-	const lookup = await findManagedLists(token.cloudflare.accessToken, params['accountId']!, (platform.request ?? request).signal);
+	const { accessToken } = token.cloudflare;
+	const lookup = await ServerTiming.wrap(sharedMap, 'lists', () => findManagedLists(accessToken, params['accountId']!, (platform.request ?? request).signal));
 	const group = lookup.failed ? undefined : findGroupByListId(lookup, params['listId']!);
 	return { group, totalLists: lookup.totalLists, failed: lookup.failed };
 });
@@ -60,7 +62,7 @@ export const useRefreshList = routeAction$(
 		const accountId = event.params['accountId']!;
 		const signal = (event.platform.request ?? event.request).signal;
 
-		const lookup = await findManagedLists(apiToken, accountId, signal);
+		const lookup = await ServerTiming.wrap(event, 'lists', () => findManagedLists(apiToken, accountId, signal));
 		if (lookup.failed) return event.fail(502, { error: 'lookup-failed' });
 		const group = findGroupByListId(lookup, event.params['listId']!);
 		if (!group?.meta) return event.fail(404, { error: 'not-found' });
@@ -90,13 +92,13 @@ export const useDeleteList = routeAction$(async (_data, event) => {
 	const accountId = event.params['accountId']!;
 	const signal = (event.platform.request ?? event.request).signal;
 
-	const lookup = await findManagedLists(apiToken, accountId, signal);
+	const lookup = await ServerTiming.wrap(event, 'lists', () => findManagedLists(apiToken, accountId, signal));
 	if (lookup.failed) return event.fail(502, { error: 'lookup-failed' });
 	const group = findGroupByListId(lookup, event.params['listId']!);
 	if (!group) return event.fail(404, { error: 'not-found' });
 
 	try {
-		await deleteListGroup(apiToken, accountId, group.chunks, signal);
+		await ServerTiming.wrap(event, 'list-delete', () => deleteListGroup(apiToken, accountId, group.chunks, signal));
 	} catch (err) {
 		const classified = classifySyncError(err);
 		return event.fail(classified.status, { error: classified.error, message: classified.message });

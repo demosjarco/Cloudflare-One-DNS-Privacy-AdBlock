@@ -11,6 +11,7 @@ import { THEME_COOKIE_NAME, themePreferenceSchema } from '~/components/theme-tog
 import { ThemeToggle } from '~/components/theme-toggle/theme-toggle';
 import { readSessionToken } from '~/lib/auth/cloudflare-token';
 import { readVerifiedAccounts, writeVerifiedAccounts, type VerifiedAccount } from '~/lib/auth/verified-memberships-cache';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { setIssueContext } from '~/lib/tracing';
 import { useSignOut } from '~/routes/plugin@auth';
 
@@ -58,7 +59,7 @@ export const useAuthToken = routeLoader$(async ({ request, platform, url, shared
  * @link https://developers.cloudflare.com/api/resources/memberships/methods/list/
  * @link https://developers.cloudflare.com/api/resources/zero_trust/subresources/gateway/subresources/configurations/methods/get/
  */
-export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platform, request, fail, url }) => {
+export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platform, request, fail, url, sharedMap }) => {
 	const token = await resolveValue(useAuthToken);
 	const sub = token?.sub;
 
@@ -68,19 +69,22 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 	}
 
 	if (!token?.cloudflare?.accessToken) return fail(401, { error: 'No Cloudflare access token on this session.' });
+	const { accessToken } = token.cloudflare;
 
 	let candidates: Membership[];
 	try {
-		const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseMemberships] });
-		candidates = await Array.fromAsync(
-			client.memberships.list(
-				{
-					// Max allowed
-					per_page: 50,
-					// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
-					status: 'accepted',
-				},
-				{ signal: (platform.request ?? request).signal },
+		const client = createClient({ apiToken: accessToken, resources: [BaseMemberships] });
+		candidates = await ServerTiming.wrap(sharedMap, 'memberships', () =>
+			Array.fromAsync(
+				client.memberships.list(
+					{
+						// Max allowed
+						per_page: 50,
+						// Pending/rejected memberships don't grant any actual account access, so they'd just be dead links in the switcher.
+						status: 'accepted',
+					},
+					{ signal: (platform.request ?? request).signal },
+				),
 			),
 		);
 	} catch (err) {
@@ -88,9 +92,9 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 		throw err;
 	}
 
-	const probes = await (() => {
+	const probes = await ServerTiming.wrap(sharedMap, 'account-access', () => {
 		const client = createClient({
-			apiToken: token.cloudflare.accessToken,
+			apiToken: accessToken,
 			resources: [BaseConfigurations],
 		});
 
@@ -105,7 +109,7 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
 				return { id: accountId, name: accountName } satisfies VerifiedAccount;
 			}),
 		);
-	})();
+	});
 
 	const verified = probes.filter((probe): probe is PromiseFulfilledResult<VerifiedAccount> => probe.status === 'fulfilled').map((probe) => probe.value);
 
@@ -120,13 +124,13 @@ export const useMemberships = routeLoader$(async ({ resolveValue, cookie, platfo
  * Also the only place the real Cloudflare user id is known, so it tags Workers Issues' `user.id` here - and only on success, never with the `sub` fallback.
  */
 // eslint-disable-next-line qwik/loader-location
-const useCurrentUser = routeLoader$(({ resolveValue, platform, request }) => async () => {
+const useCurrentUser = routeLoader$(({ resolveValue, platform, request, sharedMap }) => async () => {
 	const token = await resolveValue(useAuthToken);
 
 	if (token?.cloudflare?.accessToken) {
 		try {
 			const client = createClient({ apiToken: token.cloudflare.accessToken, resources: [BaseUser] });
-			const me = await client.user.get({ signal: (platform.request ?? request).signal });
+			const me = await ServerTiming.wrap(sharedMap, 'user', () => client.user.get({ signal: (platform.request ?? request).signal }));
 			setIssueContext(platform, { userId: me.id });
 
 			return { email: me.email, name: [me.first_name, me.last_name].filter(Boolean).join(' ') || undefined } as const;

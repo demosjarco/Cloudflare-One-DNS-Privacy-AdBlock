@@ -6,6 +6,7 @@ import { getCloudflareAccessToken } from '~/lib/auth/cloudflare-token';
 import { isZeroTrustUninitialized } from '~/lib/gateway/list-sync';
 import { findManagedRules, setManagedRuleListMembership, type ManagedRuleLookup } from '~/lib/gateway/rules';
 import { ZERO_TRUST_UNINITIALIZED } from '~/lib/gateway/zero-trust';
+import { ServerTiming } from '~/routes/plugin@00-server-timing';
 import { setIssueContext } from '~/lib/tracing';
 import { zodMini$ } from '~/lib/validation/zod-mini';
 import { useAuthToken } from '~/routes/layout';
@@ -27,7 +28,7 @@ export const onRequest: RequestHandler = ({ params, platform, redirect }) => {
 /**
  * The managed DNS/HTTP rules, resolved once per request for every page under this account: the policy cards' tri-state is always this read of Cloudflare's account (deleted when no managed rule exists, otherwise the rule's own `enabled` flag), and the synced-list toggles (one pair per list row / detail header) derive membership from the same two lookups - never a lookup per row.
  */
-export const useManagedRules = routeLoader$(async ({ resolveValue, params, platform, request }) => {
+export const useManagedRules = routeLoader$(async ({ resolveValue, params, platform, request, sharedMap }) => {
 	const failedLookup: ManagedRuleLookup = { rule: null, multipleMatches: false, failed: true };
 
 	const token = await resolveValue(useAuthToken);
@@ -36,7 +37,8 @@ export const useManagedRules = routeLoader$(async ({ resolveValue, params, platf
 	const accountId = params['accountId']!;
 	const signal = (platform.request ?? request).signal;
 
-	return findManagedRules(token.cloudflare.accessToken, accountId, signal);
+	const { accessToken } = token.cloudflare;
+	return ServerTiming.wrap(sharedMap, 'rules', () => findManagedRules(accessToken, accountId, signal));
 });
 
 /**
@@ -48,7 +50,7 @@ export const useToggleListPolicy = routeAction$(
 		if (!apiToken) return event.fail(401, { error: 'no-token' });
 
 		try {
-			const result = await setManagedRuleListMembership(apiToken, event.params['accountId']!, data.kind, data.listIds, data.included, (event.platform.request ?? event.request).signal);
+			const result = await ServerTiming.wrap(event, 'rule-write', () => setManagedRuleListMembership(apiToken, event.params['accountId']!, data.kind, data.listIds, data.included, (event.platform.request ?? event.request).signal));
 			if (!result.ok) return event.fail(result.error === 'multiple-matches' ? 409 : 502, { error: result.error });
 			return { ok: true as const };
 		} catch (err) {
